@@ -24,7 +24,7 @@
       # REPS's own registry: the experiments in ./experiments, with the tools they use.
       repsPkgsFor = pkgs:
         let
-          topLevel = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
+          topLevel = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; origin = "github:antimemes/REPS"; rev = self.rev or null; narHash = self.narHash or null; };
         in
         topLevel.mkRegistry ./experiments // { inherit (topLevel) reps reps-runner; };
     in

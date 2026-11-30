@@ -13,12 +13,13 @@
 # experiments/ holds experiment code only; everything REPS-specific (this wiring,
 # build-support, tool packaging) lives in pkgs/ and the tools' source trees
 # (runner/).
-{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null }:
+#
+# `origin` is the fetchable ref, without a rev, of the repository whose experiments
+# are called ("github:owner/repo"); `rev` and `narHash` describe its tree (null = unknown).
+{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, origin, rev ? null, narHash ? null }:
 
 let
   inherit (pkgs) lib;
-
-  origin = "github:antimemes/REPS";
 
   scope = lib.makeScope pkgs.newScope (final: {
     pyproject-nix = import pyproject-nix { inherit lib; };

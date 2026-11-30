@@ -60,6 +60,7 @@ let
   sources = import (root + "/pkgs/locked-sources.nix") {};
   reps = import (root + "/pkgs/top-level") {
     inherit pkgs;
+    origin = "github:antimemes/REPS";
     inherit (sources) pyproject-nix uv2nix pyproject-build-systems;
   };
 in builtins.mapAttrs (_: exp: exp.source) {

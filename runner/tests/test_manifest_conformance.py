@@ -198,6 +198,7 @@ def test_registry_readme(tmp_path):
         sources = import (root + "/pkgs/locked-sources.nix") {};
         reps = import (root + "/pkgs/top-level") {
           pkgs = (import (root + "/default.nix") {}).pkgs;
+          origin = "github:example/fixture";
           inherit (sources) pyproject-nix uv2nix pyproject-build-systems;
         };
       in (reps.mkRegistry (builtins.toPath fixture)).manifests
