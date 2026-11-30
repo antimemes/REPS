@@ -1,7 +1,7 @@
-# The wiring: experiments/ is autoimported into a callPackage scope; REPS's tools
-# are defined here, all-packages.nix style. Entries are functions of their
-# dependencies; the scope injects them by argument name and makes everything
-# overridable.
+# The wiring: REPS's tools are defined in a callPackage scope here, all-packages.nix
+# style, and the experiments of a directory are called through it. Entries are
+# functions of their dependencies; the scope injects them by argument name and makes
+# everything overridable.
 #
 # The registry convention:
 #
@@ -19,8 +19,6 @@ let
   inherit (pkgs) lib;
 
   origin = "github:antimemes/REPS";
-
-  experimentsDir = ../../experiments;
 
   scope = lib.makeScope pkgs.newScope (final: {
     pyproject-nix = import pyproject-nix { inherit lib; };
@@ -110,4 +108,7 @@ let
     };
 
 in
-mkRegistry experimentsDir // { inherit (scope) reps reps-runner; }
+{
+  inherit (scope) reps reps-runner;
+  inherit experimentsIn mkRegistry;
+}

@@ -178,13 +178,9 @@ def test_shipped_readmes_follow_presentation_format():
 
 @pytest.mark.skipif(shutil.which("nix-build") is None, reason="requires Nix")
 def test_registry_readme(tmp_path):
-    """Build the real registry against one disposable experiment directory."""
+    """Build a registry from one disposable experiment directory."""
     root = Path(__file__).resolve().parents[2]
-    fixture = tmp_path / "checkout"
-    shutil.copytree(root / "pkgs", fixture / "pkgs")
-    for name in ("runner", "lib"):
-        (fixture / name).symlink_to(root / name, target_is_directory=True)
-    experiment = fixture / "experiments/readme-fixture"
+    experiment = tmp_path / "experiments/readme-fixture"
     experiment.mkdir(parents=True)
     text = "# Fixture\n\nDocumentation from the experiment directory.\n"
     (experiment / "README.md").write_text(text)
@@ -200,15 +196,15 @@ def test_registry_readme(tmp_path):
       let
         root = builtins.toPath repo;
         sources = import (root + "/pkgs/locked-sources.nix") {};
-        reps = import (builtins.toPath fixture + "/pkgs/top-level") {
+        reps = import (root + "/pkgs/top-level") {
           pkgs = (import (root + "/default.nix") {}).pkgs;
           inherit (sources) pyproject-nix uv2nix pyproject-build-systems;
         };
-      in reps.manifests
+      in (reps.mkRegistry (builtins.toPath fixture)).manifests
     ''')
     result = subprocess.run([
         "nix-build", "--no-out-link", str(expression), "--argstr", "repo", str(root),
-        "--argstr", "fixture", str(fixture),
+        "--argstr", "fixture", str(experiment.parent),
     ], capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stderr
     catalog = Path(result.stdout.strip())

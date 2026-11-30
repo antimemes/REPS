@@ -21,6 +21,12 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
         f (import nixpkgs { inherit system; }));
+      # REPS's own registry: the experiments in ./experiments, with the tools they use.
+      repsPkgsFor = pkgs:
+        let
+          topLevel = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
+        in
+        topLevel.mkRegistry ./experiments // { inherit (topLevel) reps reps-runner; };
     in
     {
       # Namespace policy (flat, as in `nixpkgs#dig`): experiments get bare names —
@@ -30,7 +36,7 @@
       # in nixpkgs.
       apps = forAllSystems (pkgs:
         let
-          repsPkgs = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
+          repsPkgs = repsPkgsFor pkgs;
         in
         builtins.mapAttrs
           (name: exp: {
@@ -52,7 +58,7 @@
 
       packages = forAllSystems (pkgs:
         let
-          repsPkgs = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
+          repsPkgs = repsPkgsFor pkgs;
         in
         {
           inherit (repsPkgs) reps-runner;
@@ -67,7 +73,7 @@
       # scripts/ + CI instead.
       checks = forAllSystems (pkgs:
         let
-          repsPkgs = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
+          repsPkgs = repsPkgsFor pkgs;
           experimentChecks = nixpkgs.lib.mapAttrs
             (name: experiment: pkgs.linkFarm "${name}-tests"
               (nixpkgs.lib.mapAttrsToList (test: path: { name = test; inherit path; })

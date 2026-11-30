@@ -27,10 +27,11 @@ in
 }:
 let
   inherit (pkgs) lib;
-  repsPkgs = import ./pkgs/top-level {
+  topLevel = import ./pkgs/top-level {
     inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
     rev = if repsRev != null then repsRev else stampRev;
   };
+  repsPkgs = topLevel.mkRegistry ./experiments // { inherit (topLevel) reps reps-runner; };
 
   runnables =
     { inherit (repsPkgs) reps-runner; }
