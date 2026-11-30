@@ -279,15 +279,14 @@ def test_dev_launch_does_not_publish_home_paths(tmp_path, monkeypatch):
     assert "/home" not in (store.dir / "run.json").read_text()
 
 
-@pytest.mark.parametrize("fetch_ref", [None, "dirty:legacy", "github:owner/repo/" + "a" * 40])
+@pytest.mark.parametrize("fetch_ref", [None, "github:owner/repo/" + "a" * 40])
 def test_tree_hash_is_independent_of_a_clean_fetch_reference(tmp_path, fetch_ref):
     _, envelopes, store = run_fixture(tmp_path, script="#!/bin/sh\n", fetch_ref=fetch_ref,
                                        tree_hash="sha256-packaging-tree")
     start = envelopes[0]["event"]
     metadata = json.loads((store.dir / "run.json").read_text())
-    expected = fetch_ref if fetch_ref and not fetch_ref.startswith("dirty:") else None
     for saved in (start, metadata["provenance"]):
-        assert saved.get("fetch_ref") == expected
+        assert saved.get("fetch_ref") == fetch_ref
         assert saved["tree_hash"] == "sha256-packaging-tree"
         assert "dirty" not in saved
 

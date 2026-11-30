@@ -74,8 +74,7 @@ def validate_fetch_ref(ref: str | None) -> str | None:
     # Check URI authorities and scp-style references, without echoing credentials.
     if "@" in urlsplit(ref).netloc or re.match(r"[^/?#]*@", ref):
         raise ValueError("fetch_ref must not contain userinfo")
-    # Old launchers used a dirty marker; it is not a fetchable revision.
-    return None if ref.startswith("dirty:") else ref
+    return ref
 
 
 def _store_path(path: str | None) -> str | None:
