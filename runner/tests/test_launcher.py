@@ -59,7 +59,8 @@ def test_launcher_exports_tree_hash_independently_of_revision(tmp_path, rev, tre
     exports = dict(shlex.split(line)[1].split("=", 1)
                    for line in json.loads(result.stdout).splitlines() if line.strip().startswith("export "))
     assert exports["REPS_TREE_HASH"] == (tree_hash or "")
-    assert exports["REPS_FETCH_REF"] == (f"github:owner/repo/{rev}?dir=packaging" if rev else "")
+    assert exports["REPS_REV"] == (rev or "")
+    assert "REPS_FETCH_REF" not in exports
 
 
 @pytest.mark.parametrize("origin", [
@@ -67,10 +68,10 @@ def test_launcher_exports_tree_hash_independently_of_revision(tmp_path, rev, tre
     "ssh://git@example.org/repo", "git@example.org:repo",
     "https://user:token@example.org/repo\n",
 ])
-def test_launcher_rejects_userinfo_before_exporting_fetch_ref(tmp_path, origin):
-    result = evaluate(tmp_path, origin, rev="a" * 40)
+def test_launcher_rejects_userinfo_in_origin(tmp_path, origin):
+    result = evaluate(tmp_path, origin)
     assert result.returncode != 0
-    assert "fetch_ref must not contain userinfo" in result.stderr
+    assert "origin must not contain userinfo" in result.stderr
     assert "user:token@" not in result.stderr
 
 
@@ -171,7 +172,7 @@ print(json.dumps({"params": json.load(sys.stdin), "seed": int(os.environ["REPS_S
         assert isinstance(start, RunStart)
         assert start.seed == 37
         assert start.source.startswith("content:sha256:")
-        assert start.fetch_ref == (None if dirty else f"github:fixture/provenance/{revision}")
+        assert start.rev == (None if dirty else revision)
         assert start.tree_hash == info["locked"]["narHash"]
         assert start.runtime.experiment_bin.startswith("/nix/store/")
         assert start.runtime.runner_bin.startswith("/nix/store/")
@@ -182,7 +183,7 @@ print(json.dumps({"params": json.load(sys.stdin), "seed": int(os.environ["REPS_S
         meta = json.loads(run_file.read_text())
         for key in ("source", "tree_hash", "params", "seed", "runtime"):
             assert meta["inputs" if key in ("params", "seed") else "provenance"][key] == start.model_dump(mode="json", exclude_none=True)[key]
-        assert meta["provenance"].get("fetch_ref") == start.fetch_ref
+        assert meta["provenance"].get("rev") == start.rev
         assert records[-1].event.state == "completed"
         starts.append(start)
     assert starts[0].source != starts[1].source

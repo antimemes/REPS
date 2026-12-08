@@ -31,13 +31,10 @@ def test_vocabulary_mismatch_refuses_before_any_run_files(tmp_path, monkeypatch,
 
 
 
-@pytest.mark.parametrize("ref", [
-    "https://user:token@example.org/repo/revision",
-    "git+https://user:token@example.org/repo?rev=abc",
-    "ssh://user:token@example.org/repo?rev=abc",
-    "git@example.org:repo",
+@pytest.mark.parametrize("rev", [
+    "abc", "A" * 40, "a" * 41, "github:owner/repo/" + "a" * 40, "https://user:token@example.org/repo",
 ])
-def test_launch_rejects_fetch_ref_userinfo_before_writing_a_run(tmp_path, monkeypatch, capsys, ref):
+def test_launch_rejects_a_rev_that_is_not_a_commit_hash_before_writing_a_run(tmp_path, monkeypatch, capsys, rev):
     import json
     import sys
     from reps_runner import cli
@@ -50,18 +47,18 @@ def test_launch_rejects_fetch_ref_userinfo_before_writing_a_run(tmp_path, monkey
     experiment.chmod(0o755)
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
-    monkeypatch.setenv("REPS_FETCH_REF", ref)
+    monkeypatch.setenv("REPS_REV", rev)
     monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(tmp_path / "runs")])
     assert cli.main() == 2
     assert not marker.exists()
     assert not (tmp_path / "runs").exists()
     captured = capsys.readouterr()
-    assert "userinfo" in captured.err
-    assert "token" not in captured.err and ref not in captured.err
+    assert "rev must be a full lowercase hexadecimal commit hash" in captured.err
+    assert "token" not in captured.err and rev not in captured.err
 
 
-@pytest.mark.parametrize("ref", ["", "github:owner/repo/" + "a" * 40])
-def test_launch_forwards_optional_revision_and_tree_hash(tmp_path, monkeypatch, ref):
+@pytest.mark.parametrize("rev", ["", "a" * 40, "b" * 64])
+def test_launch_forwards_optional_revision_and_tree_hash(tmp_path, monkeypatch, rev):
     import json
     import sys
     from reps_runner import cli
@@ -73,7 +70,7 @@ def test_launch_forwards_optional_revision_and_tree_hash(tmp_path, monkeypatch, 
     experiment.chmod(0o755)
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
-    monkeypatch.setenv("REPS_FETCH_REF", ref)
+    monkeypatch.setenv("REPS_REV", rev)
     monkeypatch.setenv("REPS_TREE_HASH", "sha256-launcher-tree")
     home = tmp_path / "data"
     monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(home)])
@@ -96,7 +93,7 @@ def test_launch_forwards_optional_revision_and_tree_hash(tmp_path, monkeypatch, 
     assert start["source"] == metadata["provenance"]["source"]
     for saved in (start, metadata["provenance"]):
         assert saved["tree_hash"] == "sha256-launcher-tree"
-        assert saved.get("fetch_ref") == (ref or None)
+        assert saved.get("rev") == (rev or None)
 
 
 @pytest.fixture
@@ -113,7 +110,7 @@ def run_cli(tmp_path, monkeypatch):
     home = tmp_path / "data"
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
-    monkeypatch.delenv("REPS_FETCH_REF", raising=False)
+    monkeypatch.delenv("REPS_REV", raising=False)
 
     def invoke(*args):
         monkeypatch.setattr(sys, "argv", ["reps-runner", "--json", "--data-dir", str(home), *args])
@@ -259,7 +256,7 @@ def test_run_uses_selected_data_directory(data_directory, tmp_path, monkeypatch,
     experiment.chmod(0o755)
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
-    monkeypatch.delenv("REPS_FETCH_REF", raising=False)
+    monkeypatch.delenv("REPS_REV", raising=False)
     monkeypatch.setattr(sys, "argv", ["reps-runner", *flags])
 
     assert cli.main() == 0

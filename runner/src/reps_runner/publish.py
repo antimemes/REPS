@@ -20,7 +20,7 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
-from reps_events import Json
+from reps_events import Json, migrate_record
 import zstandard
 
 from .store import condition_name, resolve_data_dir
@@ -214,8 +214,15 @@ class Publisher:
         card: dict[str, Any] = json.loads((directory / "run.json").read_bytes())
         if card["lifecycle"]["state"] not in {"completed", "failed", "interrupted"}:
             raise PublishError("run is not terminal")
-        if not card.get("provenance", {}).get("fetch_ref"):
-            raise PublishError("run has no provenance.fetch_ref (pinned clean revision required)")
+        pinned = True  # verify_run reports an unreadable stream.
+        try:
+            with (directory / "events.jsonl").open(encoding="utf-8") as stream:
+                start: dict[str, Any] = migrate_record(json.loads(stream.readline()))["event"]
+            pinned = start["type"] != "run.start" or bool(start.get("rev"))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+        if not pinned:
+            raise PublishError("run has no rev (pinned clean revision required)")
         audit = verify_run(directory, manifest=manifest)
         if audit.model_mismatches:
             raise PublishError("verify failed: served model mismatch")

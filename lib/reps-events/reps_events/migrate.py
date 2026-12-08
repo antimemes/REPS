@@ -11,6 +11,7 @@ from .version import VOCABULARY_VERSION
 
 
 _ERROR_BODY = re.compile(r"^Error code: [0-9]+ - (.*)$", re.DOTALL)
+_FETCH_REF_COMMIT = re.compile(r"/([0-9a-f]{40}|[0-9a-f]{64})(?:\?.*)?$")
 _RESPONSE = TypeAdapter[JsonValue](JsonValue)
 
 
@@ -25,12 +26,28 @@ def migrate_record(record: dict[str, Any]) -> dict[str, Any]:
         raise MigrationError("record v must be a non-negative integer")
     if written_v > VOCABULARY_VERSION:
         raise MigrationError(f"cannot migrate vocabulary v={written_v} to v={VOCABULARY_VERSION}")
-    if written_v < 1:
-        event: dict[str, Any] | None = record.get("event")
-        if isinstance(event, dict) and event.get("type") == "llm.call":
-            _migrate_v0_call(event)
+    event: dict[str, Any] | None = record.get("event")
+    if not isinstance(event, dict):
+        event = None  # Leave a missing or malformed event for the current model.
+    if written_v < 1 and event is not None and event.get("type") == "llm.call":
+        _migrate_v0_call(event)
+    if written_v < 2 and event is not None and event.get("type") == "run.start":
+        _migrate_v1_start(event)
     record["v"] = VOCABULARY_VERSION
     return record
+
+
+def _migrate_v1_start(event: dict[str, Any]) -> None:
+    """Keep the commit of a fetch reference; the repository address is not a run fact."""
+    if "fetch_ref" not in event:
+        return
+    ref = event.pop("fetch_ref")
+    if ref is None:
+        return
+    match = _FETCH_REF_COMMIT.search(ref) if isinstance(ref, str) else None
+    if match is None:
+        raise MigrationError("v1 run.start fetch_ref does not end in a commit")
+    event["rev"] = match[1]
 
 
 def _migrate_v0_call(event: dict[str, Any]) -> None:

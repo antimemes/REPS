@@ -2,6 +2,6 @@
 
 from typing import Literal
 
-type VocabularyVersion = Literal[1]
+type VocabularyVersion = Literal[2]
 
-VOCABULARY_VERSION: VocabularyVersion = 1
+VOCABULARY_VERSION: VocabularyVersion = 2

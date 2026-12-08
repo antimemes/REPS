@@ -31,7 +31,7 @@ class CardProjection:
                              "schema": record["schema"], "condition": event["condition"]},
                 "inputs": {key: deepcopy(event[key]) for key in ("params", "seed")},
                 "provenance": {key: deepcopy(event[key]) for key in
-                               ("source", "fetch_ref", "tree_hash", "runtime") if key in event},
+                               ("source", "rev", "tree_hash", "runtime") if key in event},
                 "definitions": {"results": deepcopy(event["result_definitions"])},
                 "lifecycle": {"state": "provisioning", "started_at": record["ts"]},
             }

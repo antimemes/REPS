@@ -40,7 +40,7 @@ use `--credential SET=NAME`; both flags can appear in the same command.
 resolved before the run starts; if it cannot be resolved, the command exits `2`
 without running.
 
-Publication requires a terminal state, a pinned clean `provenance.fetch_ref`, and
+Publication requires a terminal state, a pinned clean `rev`, and
 a passing [verify audit](model.md#how-do-i-audit-the-first-real-run).
 An unpinned run is refused, including with `--dry-run`; a later release label
 cannot supply its missing revision.

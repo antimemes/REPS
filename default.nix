@@ -8,8 +8,8 @@
 #
 # Provenance: git stamps the commit hash into .git-revision when generating an
 # archive (export-subst — GitHub tarballs included). Thus tarball builds know their
-# rev and runs record a real fetchable ref. In a checkout the placeholder stays
-# unexpanded and runs omit fetch_ref — a working tree has no pinned clean rev. The
+# rev and runs record it. In a checkout the placeholder stays
+# unexpanded and runs omit rev — a working tree has no pinned clean rev. The
 # `repsRev` argument overrides the stamp (the fetchGit flow states its rev).
 let
   lockedSources = import ./pkgs/locked-sources.nix { };

@@ -31,7 +31,7 @@ class RunStart(Event[Literal["run.start"]]):
     type: Literal["run.start"] = "run.start"
     condition: str
     source: str
-    fetch_ref: str | None = None
+    rev: str | None = None
     tree_hash: str | None = None
     params: dict[str, Any]
     seed: NonNegativeInt

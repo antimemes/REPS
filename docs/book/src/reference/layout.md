@@ -44,7 +44,7 @@ JCS is RFC 8785 JSON canonicalization. The interface usually displays the first 
 
 `source` has the form `content:sha256:HASH`. Packaging computes it from the experiment's declared `src` paths plus shared package sources (`reps_events` and `reps_experiment` by default; Inspect programs add `reps_inspect`), imported into the Nix store after filtering development artifacts. The filtered names are `.venv`, `__pycache__`, `node_modules`, `dist`, `.direnv`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `result` and names beginning `result-`.
 
-The identity excludes the runner, docs, and other undeclared paths. It also excludes the packaging `tree_hash`, fetch reference, platform, seed, credentials and endpoints. See [repeat and compare runs](../running/model.md) for the consequences.
+The identity excludes the runner, docs, and other undeclared paths. It also excludes the packaging `tree_hash`, revision, platform, seed, credentials and endpoints. See [repeat and compare runs](../running/model.md) for the consequences.
 
 Condition IDs are the first 40 lowercase hexadecimal characters of the SHA-256
 hash (160 bits, matching the Nix store's hash width). The same ID is recorded in
@@ -71,7 +71,7 @@ its copies with `run.start` and recompute its derived block with `read_events`.
 | `identity` | `run`, `experiment`, `schema` from the start envelope; `condition` from `run.start`. |
 | `inputs` | `params` and `seed`, copied exactly from `run.start`. |
 | `lifecycle` | Runner-owned `state`; `started_at` is the start record's capture timestamp. At termination, `finished_at` is the end record's timestamp, and `duration_s` and `exit_code` copy `run.end`. |
-| `provenance` | `source`, optional `fetch_ref` and `tree_hash`, and `runtime`, copied from `run.start`. |
+| `provenance` | `source`, optional `rev` and `tree_hash`, and `runtime`, copied from `run.start`. Cards written before vocabulary version 2 carry `fetch_ref` in place of `rev`. |
 | `definitions` | `results`: the ordered `run.start.result_definitions` list. |
 | `derived` | Results, served models, usage, counts, latest status and last included event position, computed from written records. |
 
@@ -83,7 +83,7 @@ Provenance includes runtime `platform`, `runner_python_version`, `cpu_model`,
 and `runner_bin`, and `endpoints`. Older records omit the hardware fields. Executable paths are recorded
 only under `/nix/store/`; endpoint values contain only `scheme://host[:port]`,
 never userinfo, paths, query or fragment. A dirty or otherwise unpinned tree has
-no `fetch_ref`. `tree_hash` is included only where the launcher can compute it;
+no `rev`. `tree_hash` is included only where the launcher can compute it;
 absence carries no meaning. These copies do not include source code or build outputs.
 
 `derived.served_models` is the sorted set of non-empty `llm.call.output.model`

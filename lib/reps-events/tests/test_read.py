@@ -115,7 +115,7 @@ def test_truncated_record(tmp_path):
         list(read_events(path))
 
 
-@pytest.mark.parametrize("version", [-1, 0, 2])
+@pytest.mark.parametrize("version", [-1, 0, VOCABULARY_VERSION - 1, VOCABULARY_VERSION + 1])
 def test_envelope_accepts_only_current_version(version):
     with pytest.raises(ValidationError, match="v"):
         Envelope.model_validate({**record(START, 0), "v": version})
@@ -160,7 +160,7 @@ def test_readers_return_current_vocabulary_preserving_identity(tmp_path, version
     assert path.read_text() == wire
 
 
-@pytest.mark.parametrize("version", [2, 100])
+@pytest.mark.parametrize("version", [VOCABULARY_VERSION + 1, 100])
 def test_reader_cannot_migrate_a_future_vocabulary(tmp_path, version):
     path = tmp_path / "events.jsonl"
     wire = json.dumps({**record(START, 0), "v": version}) + "\n"
@@ -204,7 +204,8 @@ def test_v0_has_exactly_the_ten_shared_tags():
     }
 
 
-@pytest.mark.parametrize("field,value", [("experiment", "test"), ("dirty", True), ("env", {})])
+@pytest.mark.parametrize("field,value", [("experiment", "test"), ("dirty", True), ("env", {}),
+                                         ("fetch_ref", "github:owner/repo/" + "a" * 40)])
 def test_start_rejects_removed_provenance_fields(field, value):
     with pytest.raises(ValidationError):
         RunStart.model_validate({**START, field: value})
@@ -265,7 +266,7 @@ def test_reader_accepts_experiment_union_or_adapter(tmp_path, payload):
 def test_lifecycle_models_contain_only_launch_and_process_facts():
     from reps_events import RunEnvironment
 
-    assert set(RunStart.model_fields) == {"type", "condition", "source", "fetch_ref", "tree_hash",
+    assert set(RunStart.model_fields) == {"type", "condition", "source", "rev", "tree_hash",
                                         "params", "seed", "runtime", "result_definitions"}
     assert set(RunEnd.model_fields) == {"type", "state", "duration_s", "exit_code"}
     assert set(RunEnvironment.model_fields) == {"platform", "runner_python_version", "experiment_bin", "runner_bin", "endpoints", "cpu_model", "cpu_count"}

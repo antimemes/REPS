@@ -7,7 +7,7 @@ from test_protocol import MANIFEST, run_fixture
 
 
 def test_card_is_exact_copies_plus_stream_projection(tmp_path):
-    _, wire, store = run_fixture(tmp_path, fetch_ref="github:owner/repo/abc", tree_hash="sha256-tree")
+    _, wire, store = run_fixture(tmp_path, rev="a" * 40, tree_hash="sha256-tree")
     card = json.loads((store.dir / "run.json").read_text())
     rebuilt = derive_card(read_events(store.dir))
     assert set(card) == {"identity", "inputs", "lifecycle", "provenance", "definitions", "derived"}
@@ -24,7 +24,7 @@ def test_card_is_exact_copies_plus_stream_projection(tmp_path):
     assert card["identity"] == {"run": start["run"], "condition": start["event"]["condition"],
                                 "experiment": start["experiment"], "schema": start["schema"]}
     assert card["inputs"] == {key: start["event"][key] for key in ("params", "seed")}
-    assert card["provenance"] == {key: start["event"][key] for key in ("source", "fetch_ref", "tree_hash", "runtime")}
+    assert card["provenance"] == {key: start["event"][key] for key in ("source", "rev", "tree_hash", "runtime")}
     assert card["definitions"] == {"results": start["event"]["result_definitions"]}
     assert card["lifecycle"] == {
         "started_at": start["ts"], "finished_at": end["ts"],

@@ -52,7 +52,7 @@ exit 0
 
 
 def run_fixture(tmp_path, script=FIXTURE, params=None, manifest=None, on_event=None,
-                credential_env=None, fetch_ref=None, tree_hash=None):
+                credential_env=None, rev=None, tree_hash=None):
     prog = tmp_path / "exp.sh"
     # Mirror runtimeInputs: reps-emit is a PATH executable, not a shell function.
     bin_dir = tmp_path / "bin"
@@ -72,7 +72,7 @@ def run_fixture(tmp_path, script=FIXTURE, params=None, manifest=None, on_event=N
             params=params or {"x": 1},
             condition_id="cid",
             source="dirty:test",
-            fetch_ref=fetch_ref,
+            rev=rev,
             tree_hash=tree_hash,
             seed=42,
             store=store,
@@ -112,7 +112,7 @@ def test_protocol_end_to_end(tmp_path):
     assert start["type"] == "run.start"
     assert start["params"] == {"x": 1}
     assert "dirty" not in start and "experiment" not in start
-    assert "fetch_ref" not in start and "tree_hash" not in start
+    assert "rev" not in start and "tree_hash" not in start
     assert len(record["lifecycle"]["started_at"]) == 27 and record["lifecycle"]["started_at"].endswith("Z")
     assert start["result_definitions"] == MANIFEST["results"]
     assert record["definitions"]["results"] == MANIFEST["results"]
@@ -165,7 +165,7 @@ def test_run_start_records_the_parameters_passed_to_the_child(tmp_path):
     assert start["params"] == {"x": 2, "optional": None}
     assert start["condition"] == "cid"
     assert start["source"] == "dirty:test"
-    assert "fetch_ref" not in start
+    assert "rev" not in start
     assert "replicate" not in start
     assert start["seed"] == 42
 
@@ -279,14 +279,14 @@ def test_dev_launch_does_not_publish_home_paths(tmp_path, monkeypatch):
     assert "/home" not in (store.dir / "run.json").read_text()
 
 
-@pytest.mark.parametrize("fetch_ref", [None, "github:owner/repo/" + "a" * 40])
-def test_tree_hash_is_independent_of_a_clean_fetch_reference(tmp_path, fetch_ref):
-    _, envelopes, store = run_fixture(tmp_path, script="#!/bin/sh\n", fetch_ref=fetch_ref,
+@pytest.mark.parametrize("rev", [None, "a" * 40])
+def test_tree_hash_is_independent_of_a_clean_revision(tmp_path, rev):
+    _, envelopes, store = run_fixture(tmp_path, script="#!/bin/sh\n", rev=rev,
                                        tree_hash="sha256-packaging-tree")
     start = envelopes[0]["event"]
     metadata = json.loads((store.dir / "run.json").read_text())
     for saved in (start, metadata["provenance"]):
-        assert saved.get("fetch_ref") == fetch_ref
+        assert saved.get("rev") == rev
         assert saved["tree_hash"] == "sha256-packaging-tree"
         assert "dirty" not in saved
 

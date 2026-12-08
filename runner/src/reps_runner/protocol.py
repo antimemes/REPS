@@ -67,14 +67,13 @@ def check_vocabulary_version(manifest: Manifest) -> VocabularyVersion:
     return VOCABULARY_VERSION
 
 
-def validate_fetch_ref(ref: str | None) -> str | None:
-    """Only launcher-supplied pinned references are publishable provenance."""
-    if not ref:
+def validate_rev(rev: str | None) -> str | None:
+    """Only a launcher-supplied full commit hash is publishable provenance."""
+    if not rev:
         return None
-    # Check URI authorities and scp-style references, without echoing credentials.
-    if "@" in urlsplit(ref).netloc or re.match(r"[^/?#]*@", ref):
-        raise ValueError("fetch_ref must not contain userinfo")
-    return ref
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", rev):
+        raise ValueError("rev must be a full lowercase hexadecimal commit hash")
+    return rev
 
 
 def _store_path(path: str | None) -> str | None:
@@ -162,7 +161,7 @@ def execute_run(
     params: Params,
     condition_id: str,
     source: str,
-    fetch_ref: str | None = None,
+    rev: str | None = None,
     tree_hash: str | None = None,
     seed: int,
     store: RunStore,
@@ -174,7 +173,7 @@ def execute_run(
     run_id = run_id or store.run_id
     if run_id != store.run_id:
         raise ValueError("run ID must match the store")
-    fetch_ref = validate_fetch_ref(fetch_ref)
+    rev = validate_rev(rev)
     # Resolve one time before the launch snapshot; only host origins go into runtime.
     # But the full URLs and keys are passed unchanged to the child.
     if credential_env is None:
@@ -240,7 +239,7 @@ def execute_run(
             result_definitions=[dict(declaration) for declaration in result_definitions],
             condition=condition_id,
             source=source,
-            fetch_ref=fetch_ref,
+            rev=rev,
             tree_hash=tree_hash,
             params=params,
             seed=seed,

@@ -1,7 +1,7 @@
 """reps-runner CLI.
 
 Invoked through the mkExperiment wrapper, which bakes REPS_MANIFEST, REPS_EXPERIMENT_BIN,
-REPS_SOURCE (per-experiment content identity), REPS_FETCH_REF (pinned clean repo rev),
+REPS_SOURCE (per-experiment content identity), REPS_REV (pinned clean repo rev),
 and REPS_TREE_HASH (packaging-tree narHash, when known)
 into the environment. One invocation resolves one condition and executes one
 run locally; there is no server in the execution path.
@@ -23,7 +23,7 @@ from reps_events import Json
 
 from . import credentials
 from .canonical import abbrev, condition_id
-from .protocol import check_vocabulary_version, execute_run, validate_fetch_ref
+from .protocol import check_vocabulary_version, execute_run, validate_rev
 from .schema import (
     Manifest,
     MissingParamsError,
@@ -192,12 +192,12 @@ def main() -> int:
     manifest = load_manifest(manifest_path)
     # Identity vs reproducibility: REPS_SOURCE is this experiment's content id — it
     # alone feeds the condition hash, thus editing one experiment subtree does not move
-    # another's. REPS_FETCH_REF is the fetchable repo rev, recorded for reproducibility.
+    # another's. REPS_REV is the pinned clean repo rev, recorded for reproducibility.
     source = os.environ.get("REPS_SOURCE") or "dirty:unknown"
     try:
-        fetch_ref = validate_fetch_ref(os.environ.get("REPS_FETCH_REF"))
+        rev = validate_rev(os.environ.get("REPS_REV"))
     except ValueError:
-        _log("fetch_ref must be a valid reference without userinfo")
+        _log("rev must be a full lowercase hexadecimal commit hash")
         return 2
     tree_hash = os.environ.get("REPS_TREE_HASH") or None
 
@@ -288,7 +288,7 @@ def main() -> int:
             params=realized,
             condition_id=cond["cid"],
             source=source,
-            fetch_ref=fetch_ref,
+            rev=rev,
             tree_hash=tree_hash,
             seed=seed,
             store=store,

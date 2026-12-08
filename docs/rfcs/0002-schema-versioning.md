@@ -61,6 +61,16 @@ The changelog should follow the format:
 
 ## Appendix A. `v` changelog
 
+### 2
+
+**Change:** `run.start` records `rev`, the full commit hash of the pinned clean repository revision the packaging was built from, and no longer records `fetch_ref`. `rev` is omitted when no such revision is known. A run does not record the address of its repository. The commit is a fact about the run and does not change; the address is a fact about where the repository is hosted and changes when the repository is renamed or moved.
+
+The card copies `rev` into `provenance`. Publishing requires `rev`.
+
+**Reading records at 1:** `run.start.fetch_ref`, when present, is a repository reference that ends in the commit, `github:<owner>/<repo>/<commit>`, optionally followed by a `?` query. Set `rev` to that commit and remove `fetch_ref`. A null `fetch_ref` is removed without setting `rev`. A `fetch_ref` that does not end in a 40- or 64-character lowercase hexadecimal commit is a migration error.
+
+Saved cards are not rewritten: a card written at version 1 keeps `provenance.fetch_ref`. `verify` accepts such a card when it equals the card rebuilt from the records as written, with `fetch_ref` copied from the written `run.start`.
+
 ### 1
 
 **Change:** `llm.call.error` now means that no model output was obtained. Before, it meant only that the client raised an exception, which conflated two different things: provider rejections that still carried the model's output, and genuine failures.

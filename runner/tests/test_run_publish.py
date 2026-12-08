@@ -24,7 +24,7 @@ def launch(saved, tmp_path, monkeypatch):
     home = tmp_path / "run data's"
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(program))
-    monkeypatch.setenv("REPS_FETCH_REF", "github:owner/repo/" + "a" * 40)
+    monkeypatch.setenv("REPS_REV", "a" * 40)
     def invoke(*extra, profile="throwaway", license="CC-BY-4.0"):
         monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(home),
             "--set", "x=1", "--publish", "s3://throwaway/completion",
@@ -89,14 +89,14 @@ def test_failed_verification_skips_publishing_without_changing_exit(launch, buck
 
 def test_unpinned_completion_stays_local_without_changing_exit(launch, bucket, monkeypatch, capsys):
     home, invoke, _ = launch
-    monkeypatch.delenv("REPS_FETCH_REF")
+    monkeypatch.delenv("REPS_REV")
     assert invoke() == 0
     assert objects(bucket) == {"completion/license.json": LICENSE}
-    assert "publish failed: run has no provenance.fetch_ref" in capsys.readouterr().err
+    assert "publish failed: run has no rev (pinned clean revision required)" in capsys.readouterr().err
     [path] = home.glob("runs/*/*/run.json")
     card = json.loads(path.read_text())
     assert card["lifecycle"]["state"] == "completed"
-    assert "fetch_ref" not in card["provenance"]
+    assert "rev" not in card["provenance"]
 
 
 def test_publish_service_error_leaves_exit_zero_and_state_completed(launch, bucket, monkeypatch, capsys):
