@@ -4,7 +4,7 @@
 #
 # `rev`/`narHash` describe the source tree being evaluated (null = unknown): the
 # flake door passes them from its sourceInfo; the classic door knows only a
-# revision from the .git-revision stamp or repsRev argument. `origin` is the repository
+# revision from the .git-revision stamp. `origin` is the repository
 # reference shown in catalog metadata — a source cannot know its URL, thus it is stated
 # one time at the call site.
 # `reps-runner` arrives by argument, thus overriding the runner reaches all
