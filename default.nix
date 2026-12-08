@@ -26,7 +26,6 @@ in
 let
   inherit (pkgs) lib;
   topLevel = import ./pkgs/top-level {
-    origin = "github:antimemes/REPS";
     inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
     rev = stampRev;
   };

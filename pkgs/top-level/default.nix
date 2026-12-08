@@ -14,9 +14,9 @@
 # build-support, tool packaging) lives in pkgs/ and the tools' source trees
 # (runner/).
 #
-# `origin` is the fetchable ref, without a rev, of the repository whose experiments
-# are called ("github:owner/repo"); `rev` and `narHash` describe its tree (null = unknown).
-{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, origin, rev ? null, narHash ? null }:
+# `rev` and `narHash` describe the tree of the repository whose experiments are called
+# (null = unknown).
+{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null }:
 
 let
   inherit (pkgs) lib;
@@ -31,7 +31,7 @@ let
 
     # build support — the `reps` attrset experiment declarations take as an argument.
     reps = final.callPackage ../build-support {
-      inherit origin rev narHash;
+      inherit rev narHash;
     };
 
     # REPS's tools; the reps- prefix keeps them out of the registry's bare namespace.

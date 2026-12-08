@@ -103,7 +103,6 @@ class Manifest(TypedDict):
     schema: NotRequired[EventSchema]
     summary: NotRequired[str]
     readme: NotRequired[str]  # package-directory README Markdown; presentation only
-    origin: NotRequired[str]
     results: NotRequired[list[ResultDecl]]
     env: NotRequired[dict[str, Json]]
     links: NotRequired[list[ExtLink]]

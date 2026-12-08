@@ -61,7 +61,6 @@ let
   };
   reps = import (builtins.toPath repo + "/pkgs/build-support") {
     inherit pkgs pyproject-nix uv2nix pyproject-build-systems;
-    origin = "fixture";
     reps-runner = null;
   };
 in reps.mkPythonEnv {
