@@ -49,14 +49,16 @@ def publication(saved, tmp_path, monkeypatch):
     directory = home / "runs" / directory.parent.name / directory.name
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_DATA_DIR", str(tmp_path / "wrong-store"))
-    def invoke(*args, license="CC-BY-4.0"):
+    def invoke(*args, license="CC-BY-4.0", repository="github:owner/repo"):
         monkeypatch.setattr(sys, "argv", ["reps-runner", "publish", "--to", "s3://throwaway/prefix",
-            "--data-dir", str(home), *(["--license", license] if license is not None else []), *args])
+            "--data-dir", str(home), *(["--license", license] if license is not None else []),
+            *(["--repository", repository] if repository is not None else []), *args])
         return cli.main()
     return directory, invoke
 
 
-LICENSE = b'{"v":0,"license":"CC-BY-4.0"}\n'
+LICENSE = b'{"v":0,"license":"CC-BY-4.0","repository":"github:owner/repo"}\n'
+REPOSITORY_ONLY = b'{"v":0,"repository":"github:owner/repo"}\n'
 
 
 def objects(s3):
@@ -136,6 +138,7 @@ def test_preview_prints_exact_keys_and_sizes_and_writes_nothing(publication, buc
     assert output.splitlines() == [
         f"PLAN s3://throwaway/prefix/store.json {len(LICENSE)} bytes",
         "LICENSE s3://throwaway/prefix CC-BY-4.0",
+        "REPOSITORY s3://throwaway/prefix github:owner/repo",
         f"PLAN {base}/events.jsonl.zst {len(compressed)} bytes",
         f"PLAN {base}/run.json {(directory / 'run.json').stat().st_size} bytes",
     ]
@@ -326,12 +329,13 @@ def test_license_is_declared_for_an_existing_prefix_without_local_runs(bucket, t
     empty = tmp_path / "empty"
     empty.mkdir()
     monkeypatch.setattr(sys, "argv", ["reps-runner", "publish", "--to", target, "--profile", "throwaway",
-                                      "--license", "CC-BY-4.0", "--data-dir", str(empty),
-                                      *(["--dry-run"] if preview else [])])
+                                      "--license", "CC-BY-4.0", "--repository", "github:owner/repo",
+                                      "--data-dir", str(empty), *(["--dry-run"] if preview else [])])
     assert cli.main() == 0
     assert capsys.readouterr().out.splitlines() == [
         f"{'PLAN' if preview else 'PUT'} s3://throwaway/{key} {len(LICENSE)} bytes",
         f"LICENSE {where} CC-BY-4.0",
+        f"REPOSITORY {where} github:owner/repo",
     ]
     assert objects(bucket) == {existing: b"existing", **({} if preview else {key: LICENSE})}
     assert list(empty.iterdir()) == []
@@ -366,23 +370,29 @@ def test_terminal_prompt_offers_licenses_on_stderr(publication, bucket, monkeypa
     assert f"prefix/runs/{directory.parent.name}/{directory.name}/run.json" in keys
     if expected == "NONE":
         assert "LICENSE s3://throwaway/prefix undeclared" in output.out.splitlines()
-        assert "prefix/store.json" not in keys
+        assert keys["prefix/store.json"] == REPOSITORY_ONLY
     else:
         assert f"LICENSE s3://throwaway/prefix {expected}" in output.out.splitlines()
-        assert keys["prefix/store.json"] == f'{{"v":0,"license":"{expected}"}}\n'.encode()
+        assert keys["prefix/store.json"] == (
+            f'{{"v":0,"license":"{expected}","repository":"github:owner/repo"}}\n'.encode())
 
 
 @pytest.mark.parametrize("preview", [False, True])
 @pytest.mark.parametrize("license", ["NONE", "none"])
-def test_no_license_writes_no_declaration(publication, bucket, capsys, preview, license):
+def test_no_license_declares_only_the_repository(publication, bucket, capsys, preview, license):
     directory, invoke = publication
     assert invoke(*(["--dry-run"] if preview else []), license=license) == 0
     output = capsys.readouterr()
     assert output.err == ""
-    assert output.out.splitlines()[0] == "LICENSE s3://throwaway/prefix undeclared"
-    assert not any("store.json" in line for line in output.out.splitlines())
+    assert output.out.splitlines()[:3] == [
+        f"{'PLAN' if preview else 'PUT'} s3://throwaway/prefix/store.json {len(REPOSITORY_ONLY)} bytes",
+        "LICENSE s3://throwaway/prefix undeclared",
+        "REPOSITORY s3://throwaway/prefix github:owner/repo",
+    ]
     base = f"prefix/runs/{directory.parent.name}/{directory.name}"
-    assert set(objects(bucket)) == (set() if preview else {f"{base}/events.jsonl.zst", f"{base}/run.json"})
+    assert objects(bucket) == ({} if preview else {
+        "prefix/store.json": REPOSITORY_ONLY,
+        **{key: objects(bucket)[key] for key in (f"{base}/events.jsonl.zst", f"{base}/run.json")}})
 
 
 @pytest.mark.parametrize("preview", [False, True])
@@ -422,19 +432,108 @@ def test_license_is_added_to_a_store_declaration_that_names_none(publication, bu
     assert objects(bucket) == {"prefix/store.json": body}
     assert invoke(*(["--dry-run"] if preview else [])) == 0
     assert objects(bucket)["prefix/store.json"] == (
-        body if preview else b'{"v":0,"note":"kept","license":"CC-BY-4.0"}\n')
+        body if preview else b'{"v":0,"note":"kept","license":"CC-BY-4.0","repository":"github:owner/repo"}\n')
 
 
-def test_license_declaration_gets_then_puts_once(bucket):
+def test_store_declaration_gets_then_puts_once(bucket):
     publisher = Publisher("s3://throwaway/prefix")
     calls = []
     def record(model, params, **kwargs):
         calls.append((model.name, params["Key"]))
     publisher.s3.meta.events.register("before-parameter-build.s3", record)
-    assert publisher.declare_license("CC-BY-4.0", log=lambda _: None) == "CC-BY-4.0"
-    assert publisher.declare_license(None, log=lambda _: None) == "CC-BY-4.0"
+    declared = ("CC-BY-4.0", "github:owner/repo")
+    assert publisher.declare(*declared, log=lambda _: None) == declared
+    assert publisher.declare(None, None, log=lambda _: None) == declared
     assert calls == [("GetObject", "prefix/store.json"), ("PutObject", "prefix/store.json"),
                      ("GetObject", "prefix/store.json")]
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_undeclared_target_without_repository_fails_before_any_prompt_or_upload(publication, bucket, monkeypatch,
+                                                                              capsys, preview):
+    _, invoke = publication
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda: pytest.fail("a missing repository fails before the license prompt"))
+    assert invoke(*(["--dry-run"] if preview else []), license=None, repository=None) == 1
+    output = capsys.readouterr()
+    assert output.err == "publish: FAIL: target declares no repository; pass --repository github:OWNER/REPO\n"
+    assert output.out == ""
+    assert objects(bucket) == {}
+
+
+def test_first_publish_declares_repository_and_later_publishes_reuse_it(publication, bucket, capsys):
+    directory, invoke = publication
+    second = clone(directory, 2)
+    assert invoke(f"{directory.parent.name}/{directory.name}") == 0
+    assert objects(bucket)["prefix/store.json"] == LICENSE
+    capsys.readouterr()
+    for repository in [None, "github:owner/repo"]:
+        assert invoke(f"{second.parent.name}/{second.name}", "--dry-run", license=None, repository=repository) == 0
+        output = capsys.readouterr().out.splitlines()
+        assert output[:2] == ["LICENSE s3://throwaway/prefix CC-BY-4.0", "REPOSITORY s3://throwaway/prefix github:owner/repo"]
+        assert not any("store.json" in line for line in output)
+    assert objects(bucket)["prefix/store.json"] == LICENSE
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_mismatching_repository_fails_before_any_run_upload(publication, bucket, capsys, preview):
+    _, invoke = publication
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=LICENSE)
+    assert invoke(*(["--dry-run"] if preview else []), repository="github:other/repo") == 1
+    output = capsys.readouterr()
+    assert output.err == ("publish: FAIL: s3://throwaway/prefix/store.json declares github:owner/repo, not "
+                          "github:other/repo; pass --repository github:owner/repo or edit store.json\n")
+    assert output.out == ""
+    assert objects(bucket) == {"prefix/store.json": LICENSE}
+
+
+def test_repository_is_added_to_a_store_declaration_that_names_none(publication, bucket, capsys):
+    _, invoke = publication
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=b'{"v":0,"license":"CC-BY-4.0"}\n')
+    assert invoke(license=None, repository=None) == 1
+    assert capsys.readouterr().err == "publish: FAIL: target declares no repository; pass --repository github:OWNER/REPO\n"
+    assert invoke(license=None) == 0
+    assert objects(bucket)["prefix/store.json"] == LICENSE
+
+
+@pytest.mark.parametrize("repository", [
+    "", "owner/repo", "github:owner/repo?dir=sub", "github:owner/repo#main", "github:owner/ repo",
+    "https://user:token@example.org/repo", "git+https://user:token@example.org/repo.git",
+    "ssh://git@example.org/repo", "git@example.org:repo",
+])
+def test_repository_flag_refuses_credentials_and_non_references(publication, bucket, capsys, repository):
+    _, invoke = publication
+    with pytest.raises(SystemExit) as exit_:
+        invoke(repository=repository)
+    assert exit_.value.code == 2
+    error = capsys.readouterr().err
+    assert "--repository must be a repository reference without credentials, query or fragment" in error
+    assert "token" not in error
+    assert objects(bucket) == {}
+
+
+@pytest.mark.parametrize("repository", [
+    "github:owner/repo", "gitlab:group/project", "sourcehut:~owner/repo", "https://example.org/owner/repo",
+    "git+https://example.org/owner/repo.git",
+])
+def test_repository_flag_accepts_references_without_credentials(publication, bucket, capsys, repository):
+    _, invoke = publication
+    assert invoke("--dry-run", repository=repository) == 0
+    assert f"REPOSITORY s3://throwaway/prefix {repository}" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("body", [
+    b'{"v":0,"repository":7}', b'{"v":0,"repository":null}', b'{"v":0,"repository":""}',
+    b'{"v":0,"repository":"owner/repo"}', b'{"v":0,"repository":"https://user:token@example.org/repo"}',
+])
+def test_malformed_repository_declaration_fails_without_replacing_it(publication, bucket, capsys, body):
+    _, invoke = publication
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=body)
+    assert invoke() == 1
+    output = capsys.readouterr()
+    assert output.err.startswith("publish: FAIL: s3://throwaway/prefix/store.json: malformed store declaration")
+    assert "token" not in output.err
+    assert objects(bucket) == {"prefix/store.json": body}
 
 
 @pytest.mark.parametrize("profile", [None, "throwaway"])

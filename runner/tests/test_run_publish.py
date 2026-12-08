@@ -7,7 +7,7 @@ import boto3
 import pytest
 
 from reps_runner import cli
-from test_publish import LICENSE, bucket, objects
+from test_publish import LICENSE, REPOSITORY_ONLY, bucket, objects
 from test_verify import saved
 
 
@@ -25,11 +25,12 @@ def launch(saved, tmp_path, monkeypatch):
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(program))
     monkeypatch.setenv("REPS_REV", "a" * 40)
-    def invoke(*extra, profile="throwaway", license="CC-BY-4.0"):
+    def invoke(*extra, profile="throwaway", license="CC-BY-4.0", repository="github:owner/repo"):
         monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(home),
             "--set", "x=1", "--publish", "s3://throwaway/completion",
             *(["--profile", profile] if profile is not None else []),
-            *(["--license", license] if license is not None else []), *extra])
+            *(["--license", license] if license is not None else []),
+            *(["--repository", repository] if repository is not None else []), *extra])
         return cli.main()
     return home, invoke, program
 
@@ -122,6 +123,35 @@ def test_terminal_failed_run_can_publish_without_changing_exit(launch, bucket):
     assert json.loads(card)["lifecycle"]["state"] == "failed"
 
 
+def test_undeclared_repository_without_flag_fails_before_the_run(launch, bucket, monkeypatch, capsys):
+    home, invoke, _ = launch
+    monkeypatch.setattr(cli, "execute_run", lambda **_: pytest.fail("the run starts after the store resolves"))
+    assert invoke(repository=None) == 2
+    assert ("reps: publish: target declares no repository; pass --repository github:OWNER/REPO"
+            in capsys.readouterr().err)
+    assert not list(home.glob("runs/*/*")) and objects(bucket) == {}
+
+
+def test_mismatching_repository_fails_before_the_run(launch, bucket, monkeypatch, capsys):
+    home, invoke, _ = launch
+    bucket.put_object(Bucket="throwaway", Key="completion/store.json", Body=LICENSE)
+    monkeypatch.setattr(cli, "execute_run", lambda **_: pytest.fail("the run starts after the store resolves"))
+    assert invoke(repository="github:other/repo") == 2
+    assert ("reps: publish: s3://throwaway/completion/store.json declares github:owner/repo, not github:other/repo; "
+            "pass --repository github:owner/repo or edit store.json") in capsys.readouterr().err
+    assert not list(home.glob("runs/*/*")) and objects(bucket) == {"completion/store.json": LICENSE}
+
+
+def test_repository_flag_with_credentials_is_refused_without_echo(launch, bucket, capsys):
+    home, invoke, _ = launch
+    with pytest.raises(SystemExit) as exit_:
+        invoke(repository="https://user:token@example.org/repo")
+    assert exit_.value.code == 2
+    error = capsys.readouterr().err
+    assert "--repository must be a repository reference without credentials" in error and "token" not in error
+    assert not list(home.glob("runs/*/*")) and objects(bucket) == {}
+
+
 @pytest.mark.parametrize("terminal, flags", [(False, []), (True, ["--non-interactive"])])
 def test_undeclared_license_without_flag_fails_before_the_run(launch, bucket, monkeypatch, capsys, terminal, flags):
     home, invoke, _ = launch
@@ -184,7 +214,7 @@ def test_license_declared_during_the_run_fails_publish_without_changing_state(la
 
 
 @pytest.mark.parametrize("declared", ["never", "before", "during"])
-def test_no_license_run_publishes_without_writing_a_declaration(launch, bucket, monkeypatch, capsys, declared):
+def test_no_license_run_declares_only_the_repository(launch, bucket, monkeypatch, capsys, declared):
     home, invoke, _ = launch
     if declared == "before":
         bucket.put_object(Bucket="throwaway", Key="completion/store.json", Body=LICENSE)
@@ -201,7 +231,7 @@ def test_no_license_run_publishes_without_writing_a_declaration(launch, bucket, 
     assert error.count(warning) == (0 if declared == "never" else 1)
     assert f"reps: LICENSE s3://throwaway/completion {'undeclared' if declared == 'never' else 'CC-BY-4.0'}" in error
     keys = objects(bucket)
-    assert keys.pop("completion/store.json", None) == (None if declared == "never" else LICENSE)
+    assert keys.pop("completion/store.json") == (REPOSITORY_ONLY if declared == "never" else LICENSE)
     assert set(keys) == {
         f"completion/{path.relative_to(home).as_posix()}/{filename}"
         for path in home.glob("runs/*/*") for filename in ["events.jsonl.zst", "run.json"]

@@ -81,6 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--license", metavar="SPDX",
                    help="license for --publish, declared once for the prefix, or NONE to declare none; "
                         "resolved before the run starts")
+    p.add_argument("--repository", metavar="REF",
+                   help="repository for --publish that the run's commit belongs to, declared once for the prefix, "
+                        "such as github:OWNER/REPO; resolved before the run starts")
     p.add_argument("--seed", type=seed, metavar="N",
                    help="run seed in 0..2147483647, recorded unchanged (random if omitted)")
     p.add_argument("--data-dir", metavar="DIR",
@@ -175,11 +178,13 @@ def main() -> int:
     if args.profile is not None and "=" in args.profile:
         parser.error("AWS --profile NAME cannot contain =; use --credential SET=NAME for credentials")
     if args.publish:
-        from .publish import check_spdx, parse_target, PublishError
+        from .publish import check_repository, check_spdx, parse_target, PublishError
         try:
             parse_target(args.publish)
             if args.license is not None:
                 args.license = check_spdx(args.license)
+            if args.repository is not None:
+                check_repository(args.repository)
         except PublishError as exc:
             parser.error(str(exc))
 
@@ -244,11 +249,12 @@ def main() -> int:
     # prompt — remembered selection, then default profile, then exit 2 with the fix.
     realized = cond["params"]  # no distributions in the MVP: realized ARE the spec params
     interactive = sys.stdin.isatty() and not args.non_interactive
-    spdx = None
+    spdx = repository = None
     if args.publish:
-        from .publish import failure, resolve_license
+        from .publish import failure, resolve_store
         try:
-            spdx = resolve_license(args.publish, args.license, profile=args.profile, interactive=interactive)
+            spdx, repository = resolve_store(args.publish, args.license, args.repository,
+                                             profile=args.profile, interactive=interactive)
         except Exception as exc:
             _log(f"publish: {failure(exc)}")
             return 2
@@ -304,7 +310,7 @@ def main() -> int:
     if args.publish:
         from .publish import publish_run, failure
         try:
-            publish_run(store.dir, args.publish, profile=args.profile, license=spdx,
+            publish_run(store.dir, args.publish, profile=args.profile, license=spdx, repository=repository,
                         manifest=Path(manifest_path), log=_log)
         except Exception as exc:
             _log(f"publish failed: {failure(exc)}")

@@ -85,7 +85,7 @@ def stores(saved, tmp_path, monkeypatch, catalog):
         # An unfinished upload is not indexed.
         s3.put_object(Bucket="store-one", Key="prefix/runs/c1-alpha/incomplete/run.json", Body=b"{}")
         for bucket, spdx in [("store-one", "CC-BY-4.0"), ("store-two", "CC0-1.0")]:
-            s3.put_object(Bucket=bucket, Key="prefix/store.json", Body=f'{{"v":0,"license":"{spdx}"}}\n'.encode())
+            s3.put_object(Bucket=bucket, Key="prefix/store.json", Body=f'{{"v":0,"license":"{spdx}","repository":"github:owner/{bucket}"}}\n'.encode())
         path = tmp_path / "stores.json"
         value = {"v": 0, "stores": [
             {"s3": "s3://store-one/prefix", "profile": "first", "url": "https://data.example.org/one"},
@@ -385,8 +385,11 @@ def test_two_stores_wrap_values_and_open_only_source_clients(stores, tmp_path, m
     assert invoke(destination) == 0
     root = json.loads((destination / "index.json").read_bytes())
     assert root == {"v": 0, "experiments": [{"name": "alpha", "runs": 2}, {"name": "beta", "runs": 1}],
-                    "runs": 3, "stores": [{"url": "https://data.example.org/one", "license": "CC-BY-4.0"},
-                                          {"url": "https://data.example.org/two", "license": "CC0-1.0"}],
+                    "runs": 3, "stores": [
+                        {"url": "https://data.example.org/one", "license": "CC-BY-4.0",
+                         "repository": "github:owner/store-one"},
+                        {"url": "https://data.example.org/two", "license": "CC0-1.0",
+                         "repository": "github:owner/store-two"}],
                     "built_at": "2026-09-18T12:00:00.000000Z"}
     assert list(root) == ["v", "experiments", "runs", "stores", "built_at"]
     rows = [json.loads(line) for name in ["alpha", "beta"] for line in (destination / f"experiments/{name}/index.jsonl").read_bytes().splitlines()]
@@ -802,13 +805,18 @@ def test_bad_and_disappearing_cards_warn_without_blocking_healthy_stores(stores,
     assert json.loads((destination / "index.json").read_bytes())["runs"] == 3
 
 
+MALFORMED_STORE = ("index: WARNING: s3://store-two/prefix/store.json: malformed store declaration; expected "
+                   '{"v":0,"license":"<SPDX identifier>","repository":"<repository reference>"}\n')
+
+
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize("body, warning", [
-    (None, "index: WARNING: s3://store-two/prefix declares no license\n"),
-    (b'{"v":0,"note":"other"}', "index: WARNING: s3://store-two/prefix declares no license\n"),
-    (b'{"v":0,"license":"MIT License"}', "index: WARNING: s3://store-two/prefix/store.json: malformed store "
-                                         'declaration; expected {"v":0,"license":"<SPDX identifier>"}\n'),
-    *[(f'{{"v":0,"license":"{spdx}"}}\n'.encode(),
+    (None, "index: WARNING: s3://store-two/prefix declares no license\n"
+           "index: WARNING: s3://store-two/prefix declares no repository\n"),
+    (b'{"v":0,"note":"other","repository":"github:owner/store-two"}',
+     "index: WARNING: s3://store-two/prefix declares no license\n"),
+    (b'{"v":0,"license":"MIT License","repository":"github:owner/store-two"}', MALFORMED_STORE),
+    *[(f'{{"v":0,"license":"{spdx}","repository":"github:owner/store-two"}}\n'.encode(),
        f"index: WARNING: s3://store-two/prefix/store.json: {spdx} is not a license; store.json must name one or omit it\n")
       for spdx in ["NONE", "NOASSERTION"]],
 ])
@@ -830,6 +838,31 @@ def test_store_licenses_are_logged_and_copied_into_the_root(stores, tmp_path, ca
         assert not destination.exists()
     else:
         assert json.loads((destination / "index.json").read_bytes())["stores"] == [
-            {"url": "https://data.example.org/one", "license": "CC-BY-4.0"},
-            {"url": "https://data.example.org/two", "license": None},
+            {"url": "https://data.example.org/one", "license": "CC-BY-4.0", "repository": "github:owner/store-one"},
+            {"url": "https://data.example.org/two", "license": None,
+             "repository": None if body is None else "github:owner/store-two"},
+        ]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("body, warning", [
+    (b'{"v":0,"license":"CC0-1.0"}', "index: WARNING: s3://store-two/prefix declares no repository\n"),
+    (b'{"v":0,"license":"CC0-1.0","repository":"https://user:token@example.org/repo"}', MALFORMED_STORE),
+    (b'{"v":0,"license":"CC0-1.0","repository":7}', MALFORMED_STORE),
+])
+def test_store_repositories_are_logged_and_copied_into_the_root(stores, tmp_path, capsys, dry_run, body, warning):
+    s3, _, _, _, invoke = stores
+    s3.put_object(Bucket="store-two", Key="prefix/store.json", Body=body)
+    destination = tmp_path / "index"
+    assert invoke(destination, *(["--dry-run"] if dry_run else [])) == 0
+    output = capsys.readouterr()
+    assert output.err == warning
+    assert [line for line in output.out.splitlines() if line.startswith(("LICENSE ", "REPOSITORY "))] == [
+        "LICENSE s3://store-one/prefix CC-BY-4.0", "REPOSITORY s3://store-one/prefix github:owner/store-one",
+        "LICENSE s3://store-two/prefix CC0-1.0", "REPOSITORY s3://store-two/prefix undeclared",
+    ]
+    if not dry_run:
+        assert json.loads((destination / "index.json").read_bytes())["stores"] == [
+            {"url": "https://data.example.org/one", "license": "CC-BY-4.0", "repository": "github:owner/store-one"},
+            {"url": "https://data.example.org/two", "license": "CC0-1.0", "repository": None},
         ]

@@ -20,7 +20,7 @@ from botocore.exceptions import ClientError
 from reps_events import Json
 from reps_events.models.base import serialize_utc_datetime
 
-from .publish import PublishError, Target, failure, parse_license, parse_target
+from .publish import PublishError, Target, failure, parse_license, parse_repository, parse_target
 
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
@@ -170,19 +170,23 @@ def encode(value: Any) -> bytes:
     return (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def store_license(s3: S3Client, store: Store) -> str | None:
+def store_declarations(s3: S3Client, store: Store) -> dict[str, str | None]:
+    """The license and repository a store's store.json declares; None where it declares none."""
     where = f"s3://{store.target.bucket}/{store.target.prefix}"
     key = store.target.key("store.json")
     body = get(s3, store.target, key)
-    spdx = None
-    try:
-        spdx = None if body is None else parse_license(body)
-        if spdx is None:
-            print(f"index: WARNING: {where} declares no license", file=sys.stderr)
-    except PublishError as error:
-        print(f"index: WARNING: s3://{store.target.bucket}/{key}: {error}", file=sys.stderr)
-    print(f"LICENSE {where} {spdx or 'undeclared'}")
-    return spdx
+    declared: dict[str, str | None] = {}
+    for name, parse in (("license", parse_license), ("repository", parse_repository)):
+        value = None
+        try:
+            value = None if body is None else parse(body)
+            if value is None:
+                print(f"index: WARNING: {where} declares no {name}", file=sys.stderr)
+        except PublishError as error:
+            print(f"index: WARNING: s3://{store.target.bucket}/{key}: {error}", file=sys.stderr)
+        print(f"{name.upper()} {where} {value or 'undeclared'}")
+        declared[name] = value
+    return declared
 
 
 def collect(stores: list[Store], cache: Path | None = None,
@@ -191,7 +195,7 @@ def collect(stores: list[Store], cache: Path | None = None,
     licenses: list[dict[str, str | None]] = []
     for store in stores:
         s3 = client(store.profile)
-        licenses.append({"url": store.url, "license": store_license(s3, store)})
+        licenses.append({"url": store.url, **store_declarations(s3, store)})
         prefix = store.target.key("runs/")
         objects = keys(s3, store.target, prefix)
         exclusions = {run: exclusion for exclusion in store.exclude for run in exclusion.runs}

@@ -133,6 +133,13 @@ The first publish with a license declares it; a declared license is never change
 naming a different identifier fails before any run uploads. A prefix can be
 undeclared: `--license NONE` declares no license.
 
+`"repository":"<repository reference>"` in the same object declares the
+repository that contains the commits the runs record as `rev`, for example
+`github:owner/repo`. A run records only its commit; the repository's address
+lives here because it changes when the repository is renamed or moved. Publishing
+requires it. The first publish declares it from `--repository`, and a publish
+naming a different one fails before any run uploads. Edit `store.json` to change it.
+
 Condition identity lives on the cards and `run.start`; conditions are groupings
 of cards on `condition`. Terminal runs must pass verification before upload.
 Both destination run keys are checked with HEAD; if either exists, the run is
@@ -146,9 +153,10 @@ See [Publishing](../running/publishing.md) for commands and profile setup.
 Indexes live outside experiment buckets and are rebuilt in full from complete
 `runs/` object pairs. The root `index.json` has `v: 0`, `experiments` containing
 `{name, runs}` entries, total `runs`, `stores`, and `built_at` in the stream's UTC
-timestamp format. `stores` has one `{url, license}` entry per store, in store-list
+timestamp format. `stores` has one `{url, license, repository}` entry per store, in store-list
 order; `license` is `null` when a store declares none or its declaration is
-malformed or names `NONE` or `NOASSERTION`. Each
+malformed or names `NONE` or `NOASSERTION`, and `repository` is `null` when a
+store declares none or its declaration is malformed. Each
 `experiments/<experiment>/index.jsonl` contains rows of
 `{"store":"<public HTTPS base>","card":<run.json as a JSON value>}`.
 Card values are compactly re-serialized; the objects under `runs/` remain

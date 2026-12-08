@@ -21,6 +21,7 @@ Pass these options to the named experiment app:
 | `--publish s3://BUCKET/PREFIX` | Publish the terminal run after a passing verification audit; publishing failures do not change the run exit code. |
 | `--profile NAME` | Select an AWS profile with `--publish`; omitted means boto3 default resolution. The name cannot contain `=`. |
 | `--license SPDX` | With `--publish`, the SPDX identifier the prefix declares in `store.json`; it must match an existing declaration. `NONE` declares no license and publishes under an existing one with a warning; `NOASSERTION` is refused. Omitted means the existing declaration, then a terminal prompt. Resolved before the run starts. See [Declare the license](../running/publishing.md#declare-the-license). |
+| `--repository REF` | With `--publish`, the repository the prefix declares in `store.json`, such as `github:owner/repo`: the repository that contains the run's commit. It must match an existing declaration. Omitted means the existing declaration; without one the command fails. A reference with credentials, a query or a fragment is refused. Resolved before the run starts. See [Declare the repository](../running/publishing.md#declare-the-repository). |
 | `--credential SET=NAME` | Select a saved profile for a credential set used by this run. Repeat for multiple sets. |
 | `--data-dir DIR` | Write runs to this data directory, overriding `REPS_DATA_DIR`. |
 | `--json` | Print each recorded event, including its run metadata, to stdout as one JSON line as it happens. Events are also saved normally; diagnostics go to stderr. |
@@ -52,7 +53,7 @@ These are syntax examples; the keys must exist in the selected experiment. Unkno
 
 ```text
 reps-runner publish --to s3://<bucket>/<prefix> [STEM ...] [--experiment X]
-  [--profile NAME] [--license SPDX] [--data-dir DIR] [--dry-run]
+  [--profile NAME] [--license SPDX] [--repository REF] [--data-dir DIR] [--dry-run]
 ```
 
 Stems select `<condition>-<experiment>` or `<condition>-<experiment>/<run>`.
@@ -62,7 +63,9 @@ Verification resolves manifests as `reps-runner verify` does. Each run uploads
 only its compressed stream and card under `runs/`. Before any run uploads, the
 command declares the prefix's license in `store.json` once, from `--license` or a terminal
 prompt. An existing declaration must match `--license`. `--license NONE` declares
-nothing and warns when a declaration exists. This also happens when no runs are
+nothing and warns when a declaration exists. The command declares the prefix's
+repository the same way, from `--repository`; a prefix with no declared repository
+and no `--repository` fails. This also happens when no runs are
 selected.
 See [Publishing](../running/publishing.md) and [Declare the license](../running/publishing.md#declare-the-license).
 
