@@ -3,7 +3,7 @@
 REPS publishes verified terminal runs to an S3 bucket at a target supplied by you.
 There are no built-in hosts, provider presets, saved remotes, or target
 environment variables. Under the selected prefix, the bucket contains only `runs/`
-and, when the prefix declares a license, its `license.json`.
+and, when the prefix declares a license, its `store.json`.
 
 ## Set up an AWS profile
 
@@ -90,13 +90,13 @@ Workspaces are never uploaded. See the [published layout](../reference/layout.md
 ## Declare the license
 
 A prefix declares at most one license for all runs under it, in
-`<prefix>/license.json`:
+`<prefix>/store.json`:
 
 ```json
-{"v":0,"spdx":"CC-BY-4.0"}
+{"v":0,"license":"CC-BY-4.0"}
 ```
 
-`spdx` is an [SPDX license identifier](https://spdx.org/licenses/). The experiment
+`license` is an [SPDX license identifier](https://spdx.org/licenses/). The experiment
 command (with `--publish`) and `reps-runner publish` both accept `--license SPDX`.
 Without it, an existing declaration applies. If the prefix declares none, a
 terminal shows this menu:
@@ -116,15 +116,15 @@ Without a terminal, or with the experiment command's `--non-interactive`, the
 command fails when the prefix declares none and `--license` is absent. Each
 publish logs the license in effect as `LICENSE s3://BUCKET/PREFIX SPDX`.
 
-`--license NONE`, or option 6, publishes without a license. It writes no
-`license.json` and logs `LICENSE s3://BUCKET/PREFIX undeclared`, and the index
+`--license NONE`, or option 6, publishes without a license. It declares
+none and logs `LICENSE s3://BUCKET/PREFIX undeclared`, and the index
 records `null` for the store. If the prefix already declares a license, `NONE`
 warns (`publish: WARNING: … declares SPDX; publishing under it`) and the runs
 publish under that declaration. `NOASSERTION` is refused; use `NONE`. A
-hand-written `license.json` that names `NONE` or `NOASSERTION` declares nothing:
+hand-written `store.json` that names `NONE` or `NOASSERTION` as its license declares nothing:
 the index records `null` with a warning, and the publisher refuses the prefix.
 
-The declaration is written once, before the first run uploads, and never replaced.
+The license is declared once, before the first run uploads, and never changed.
 Repeating the declared identifier is accepted. A different identifier other than
 `NONE` fails before any run uploads: the batch publishes nothing, and the
 experiment command does not start the run. To change the license, choose a new
@@ -140,7 +140,7 @@ The index copies each store's declaration into `index.json`.
 
 ## Build and serve an index
 
-Experiment buckets contain only `runs/` and `license.json`. A separate, replaceable
+Experiment buckets contain only `runs/` and `store.json`. A separate, replaceable
 index lets a static site discover those runs. Write `stores.yaml` yourself; REPS
 does not infer a public URL from an S3 address. Store lists accept YAML (`.yaml` or
 `.yml`) or JSON.
@@ -175,7 +175,7 @@ Store profiles select source credentials. The index command writes to a local
 directory that the site deploys.
 The index reads only `ListObjectsV2` and `GetObject`, using each store's profile
 without endpoint, region or client-configuration overrides.
-Every rebuild reads each store's `license.json` and logs
+Every rebuild reads each store's `store.json` and logs
 `LICENSE s3://BUCKET/PREFIX SPDX`, or `undeclared` with a warning when the
 declaration is absent or malformed.
 

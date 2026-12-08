@@ -111,11 +111,11 @@ may leave a stale card; it never makes that card more authoritative than the str
 
 The final run path is `runs/<condition>-<experiment>/<run>/` for both local and
 published runs. Under the selected prefix, the bucket contains only `runs/` and
-`license.json`:
+`store.json`:
 
 ```text
 PREFIX/
-  license.json
+  store.json
   runs/CONDITION_ID-EXPERIMENT/RUN_ID/
     run.json
     events.jsonl.zst
@@ -126,11 +126,12 @@ level-19 zstd frame named `events.jsonl.zst`, with `Content-Type: application/zs
 The workspace is local and never published. Indexes are derived, live outside
 experiment buckets, and are specified separately.
 
-`license.json` is `{"v":0,"spdx":"<SPDX identifier>"}` with
-`Content-Type: application/json`: one license for every run under the prefix.
-The first publish with a license writes it; it is never replaced, and a publish
+`store.json` holds what the prefix declares about itself, with
+`Content-Type: application/json`. `{"v":0,"license":"<SPDX identifier>"}` declares
+one license for every run under the prefix.
+The first publish with a license declares it; a declared license is never changed, and a publish
 naming a different identifier fails before any run uploads. A prefix can be
-undeclared: `--license NONE` writes no `license.json`.
+undeclared: `--license NONE` declares no license.
 
 Condition identity lives on the cards and `run.start`; conditions are groupings
 of cards on `condition`. Terminal runs must pass verification before upload.

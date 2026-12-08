@@ -45,21 +45,34 @@ def check_spdx(value: str) -> str:
     return NONE if value.upper() == NONE else value
 
 
-def license_body(spdx: str) -> bytes:
-    return (json.dumps({"v": 0, "spdx": spdx}, separators=(",", ":")) + "\n").encode()
+MALFORMED = 'malformed store declaration; expected {"v":0,"license":"<SPDX identifier>"}'
 
 
-def parse_license(body: bytes) -> str:
+def store_body(fields: dict[str, Json]) -> bytes:
+    return (json.dumps({"v": 0, **fields}, separators=(",", ":")) + "\n").encode()
+
+
+def parse_store(body: bytes) -> dict[str, Json]:
+    """The fields a prefix's store.json declares, without its version."""
     try:
         value: Json = json.loads(body)
     except ValueError:
         value = None
-    spdx = value.get("spdx") if isinstance(value, dict) else None
-    if not (isinstance(value, dict) and set(value) == {"v", "spdx"} and type(value["v"]) is int
-            and value["v"] == 0 and isinstance(spdx, str) and SPDX.fullmatch(spdx)):
-        raise PublishError('malformed license declaration; expected {"v":0,"spdx":"<SPDX identifier>"}')
+    if not (isinstance(value, dict) and type(value.get("v")) is int and value["v"] == 0):
+        raise PublishError(MALFORMED)
+    return {key: field for key, field in value.items() if key != "v"}
+
+
+def parse_license(body: bytes) -> str | None:
+    """The license a store.json declares, or None when it declares none."""
+    fields = parse_store(body)
+    if "license" not in fields:
+        return None
+    spdx = fields["license"]
+    if not (isinstance(spdx, str) and SPDX.fullmatch(spdx)):
+        raise PublishError(MALFORMED)
     if spdx.upper() in {NONE, "NOASSERTION"}:
-        raise PublishError(f"{spdx} is not a license; license.json must name one")
+        raise PublishError(f"{spdx} is not a license; store.json must name one or omit it")
     return spdx
 
 
@@ -174,20 +187,29 @@ class Publisher:
         finally:
             response["Body"].close()
 
-    def resolve_license(self, requested: str | None, interactive: bool = False) -> tuple[str, bool]:
-        """The license in effect and whether the target already declares it."""
-        key = self.target.key("license.json")
+    def read_store(self) -> tuple[dict[str, Json], str | None]:
+        """The target's store.json fields and the license among them."""
+        key = self.target.key("store.json")
         body = self.get(key)
         if body is None:
+            return {}, None
+        try:
+            return parse_store(body), parse_license(body)
+        except PublishError as error:
+            raise PublishError(f"s3://{self.target.bucket}/{key}: {error}") from None
+
+    def resolve_license(self, requested: str | None, interactive: bool = False) -> tuple[str, bool]:
+        """The license in effect and whether the target already declares it."""
+        return self.license_in_effect(self.read_store()[1], requested, interactive)
+
+    def license_in_effect(self, declared: str | None, requested: str | None, interactive: bool) -> tuple[str, bool]:
+        key = self.target.key("store.json")
+        if declared is None:
             if requested is not None:
                 return requested, False
             if interactive:
                 return prompt_license(f"s3://{self.target.bucket}/{self.target.prefix}"), False
             raise PublishError("target declares no license; pass --license SPDX")
-        try:
-            declared = parse_license(body)
-        except PublishError as error:
-            raise PublishError(f"s3://{self.target.bucket}/{key}: {error}") from None
         if requested == NONE:
             print(f"publish: WARNING: s3://{self.target.bucket}/{key} declares {declared}; publishing under it",
                   file=sys.stderr)
@@ -198,10 +220,11 @@ class Publisher:
 
     def declare_license(self, requested: str | None, *, interactive: bool = False, preview: bool = False,
                         log: Callable[[str], None] = print) -> str:
-        """Write the prefix's license declaration once; an existing one is never replaced. NONE writes none."""
-        spdx, declared = self.resolve_license(requested, interactive)
+        """Declare the prefix's license in store.json once; a declared one is never changed. NONE declares none."""
+        fields, existing = self.read_store()
+        spdx, declared = self.license_in_effect(existing, requested, interactive)
         if not declared and spdx != NONE:
-            key, body = self.target.key("license.json"), license_body(spdx)
+            key, body = self.target.key("store.json"), store_body({**fields, "license": spdx})
             log(f"{'PLAN' if preview else 'PUT'} s3://{self.target.bucket}/{key} {len(body)} bytes")
             if not preview:
                 self.s3.put_object(Bucket=self.target.bucket, Key=key, Body=body,

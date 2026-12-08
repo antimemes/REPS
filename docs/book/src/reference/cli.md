@@ -20,7 +20,7 @@ Pass these options to the named experiment app:
 | `--seed INTEGER` | Run seed in `0..2147483647`, recorded unchanged. A random non-negative 31-bit seed is chosen when omitted. |
 | `--publish s3://BUCKET/PREFIX` | Publish the terminal run after a passing verification audit; publishing failures do not change the run exit code. |
 | `--profile NAME` | Select an AWS profile with `--publish`; omitted means boto3 default resolution. The name cannot contain `=`. |
-| `--license SPDX` | With `--publish`, the SPDX identifier the prefix declares in `license.json`; it must match an existing declaration. `NONE` writes no declaration and publishes under an existing one with a warning; `NOASSERTION` is refused. Omitted means the existing declaration, then a terminal prompt. Resolved before the run starts. See [Declare the license](../running/publishing.md#declare-the-license). |
+| `--license SPDX` | With `--publish`, the SPDX identifier the prefix declares in `store.json`; it must match an existing declaration. `NONE` declares no license and publishes under an existing one with a warning; `NOASSERTION` is refused. Omitted means the existing declaration, then a terminal prompt. Resolved before the run starts. See [Declare the license](../running/publishing.md#declare-the-license). |
 | `--credential SET=NAME` | Select a saved profile for a credential set used by this run. Repeat for multiple sets. |
 | `--data-dir DIR` | Write runs to this data directory, overriding `REPS_DATA_DIR`. |
 | `--json` | Print each recorded event, including its run metadata, to stdout as one JSON line as it happens. Events are also saved normally; diagnostics go to stderr. |
@@ -60,8 +60,8 @@ Without stems, all runs are considered, optionally filtered by experiment.
 `--dry-run` verifies, prints exact keys and sizes, and writes nothing.
 Verification resolves manifests as `reps-runner verify` does. Each run uploads
 only its compressed stream and card under `runs/`. Before any run uploads, the
-command writes the prefix's `license.json` once, from `--license` or a terminal
-prompt. An existing declaration must match `--license`. `--license NONE` writes
+command declares the prefix's license in `store.json` once, from `--license` or a terminal
+prompt. An existing declaration must match `--license`. `--license NONE` declares
 nothing and warns when a declaration exists. This also happens when no runs are
 selected.
 See [Publishing](../running/publishing.md) and [Declare the license](../running/publishing.md#declare-the-license).

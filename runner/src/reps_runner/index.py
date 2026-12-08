@@ -172,16 +172,15 @@ def encode(value: Any) -> bytes:
 
 def store_license(s3: S3Client, store: Store) -> str | None:
     where = f"s3://{store.target.bucket}/{store.target.prefix}"
-    key = store.target.key("license.json")
+    key = store.target.key("store.json")
     body = get(s3, store.target, key)
     spdx = None
-    if body is None:
-        print(f"index: WARNING: {where} declares no license", file=sys.stderr)
-    else:
-        try:
-            spdx = parse_license(body)
-        except PublishError as error:
-            print(f"index: WARNING: s3://{store.target.bucket}/{key}: {error}", file=sys.stderr)
+    try:
+        spdx = None if body is None else parse_license(body)
+        if spdx is None:
+            print(f"index: WARNING: {where} declares no license", file=sys.stderr)
+    except PublishError as error:
+        print(f"index: WARNING: s3://{store.target.bucket}/{key}: {error}", file=sys.stderr)
     print(f"LICENSE {where} {spdx or 'undeclared'}")
     return spdx
 

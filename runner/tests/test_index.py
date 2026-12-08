@@ -85,7 +85,7 @@ def stores(saved, tmp_path, monkeypatch, catalog):
         # An unfinished upload is not indexed.
         s3.put_object(Bucket="store-one", Key="prefix/runs/c1-alpha/incomplete/run.json", Body=b"{}")
         for bucket, spdx in [("store-one", "CC-BY-4.0"), ("store-two", "CC0-1.0")]:
-            s3.put_object(Bucket=bucket, Key="prefix/license.json", Body=f'{{"v":0,"spdx":"{spdx}"}}\n'.encode())
+            s3.put_object(Bucket=bucket, Key="prefix/store.json", Body=f'{{"v":0,"license":"{spdx}"}}\n'.encode())
         path = tmp_path / "stores.json"
         value = {"v": 0, "stores": [
             {"s3": "s3://store-one/prefix", "profile": "first", "url": "https://data.example.org/one"},
@@ -805,18 +805,19 @@ def test_bad_and_disappearing_cards_warn_without_blocking_healthy_stores(stores,
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize("body, warning", [
     (None, "index: WARNING: s3://store-two/prefix declares no license\n"),
-    (b'{"v":0,"spdx":"MIT License"}', "index: WARNING: s3://store-two/prefix/license.json: malformed license "
-                                      'declaration; expected {"v":0,"spdx":"<SPDX identifier>"}\n'),
-    *[(f'{{"v":0,"spdx":"{spdx}"}}\n'.encode(),
-       f"index: WARNING: s3://store-two/prefix/license.json: {spdx} is not a license; license.json must name one\n")
+    (b'{"v":0,"note":"other"}', "index: WARNING: s3://store-two/prefix declares no license\n"),
+    (b'{"v":0,"license":"MIT License"}', "index: WARNING: s3://store-two/prefix/store.json: malformed store "
+                                         'declaration; expected {"v":0,"license":"<SPDX identifier>"}\n'),
+    *[(f'{{"v":0,"license":"{spdx}"}}\n'.encode(),
+       f"index: WARNING: s3://store-two/prefix/store.json: {spdx} is not a license; store.json must name one or omit it\n")
       for spdx in ["NONE", "NOASSERTION"]],
 ])
 def test_store_licenses_are_logged_and_copied_into_the_root(stores, tmp_path, capsys, dry_run, body, warning):
     s3, _, _, _, invoke = stores
     if body is None:
-        s3.delete_object(Bucket="store-two", Key="prefix/license.json")
+        s3.delete_object(Bucket="store-two", Key="prefix/store.json")
     else:
-        s3.put_object(Bucket="store-two", Key="prefix/license.json", Body=body)
+        s3.put_object(Bucket="store-two", Key="prefix/store.json", Body=body)
     destination = tmp_path / "index"
     assert invoke(destination, *(["--dry-run"] if dry_run else [])) == 0
     output = capsys.readouterr()

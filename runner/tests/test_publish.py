@@ -56,7 +56,7 @@ def publication(saved, tmp_path, monkeypatch):
     return directory, invoke
 
 
-LICENSE = b'{"v":0,"spdx":"CC-BY-4.0"}\n'
+LICENSE = b'{"v":0,"license":"CC-BY-4.0"}\n'
 
 
 def objects(s3):
@@ -80,7 +80,7 @@ def test_publish_refuses_failed_model_observations_before_upload(publication, bu
     before = digest_files(directory)
     assert invoke("--profile", "throwaway") == 1
     assert "failed model calls: 1; first error: Request timed out." in capsys.readouterr().err
-    assert objects(bucket) == {"prefix/license.json": LICENSE}
+    assert objects(bucket) == {"prefix/store.json": LICENSE}
     assert digest_files(directory) == before
 
 
@@ -110,7 +110,7 @@ def test_publish_preserves_records_and_refuses_overwrite_per_run(publication, bu
     headers = bucket.head_object(Bucket="throwaway", Key=f"{base}/events.jsonl.zst")
     assert headers["ContentType"] == "application/zstd" and "ContentEncoding" not in headers
     assert not any("workspace/" in key or "conditions/" in key for key in result)
-    assert set(result) == {"prefix/license.json", f"{base}/events.jsonl.zst", f"{base}/run.json"}
+    assert set(result) == {"prefix/store.json", f"{base}/events.jsonl.zst", f"{base}/run.json"}
     assert digest_files(directory.parents[2]) == before
     # Overwrite refusal applies to each run: a later run uploads.
     third = clone(directory, 3)
@@ -118,7 +118,7 @@ def test_publish_preserves_records_and_refuses_overwrite_per_run(publication, bu
     assert invoke() == 1
     assert "refusing to overwrite existing run keys" in capsys.readouterr().err
     assert objects(bucket)[f"{base}/run.json"] == previous
-    assert set(objects(bucket)) == {"prefix/license.json"} | {
+    assert set(objects(bucket)) == {"prefix/store.json"} | {
         f"prefix/runs/{run.parent.name}/{run.name}/{filename}"
         for run in [directory, third] for filename in ["events.jsonl.zst", "run.json"]
     }
@@ -134,7 +134,7 @@ def test_preview_prints_exact_keys_and_sizes_and_writes_nothing(publication, buc
     assert f"run.json {(directory / 'run.json').stat().st_size} bytes" in output
     base = f"s3://throwaway/prefix/runs/{directory.parent.name}/{directory.name}"
     assert output.splitlines() == [
-        f"PLAN s3://throwaway/prefix/license.json {len(LICENSE)} bytes",
+        f"PLAN s3://throwaway/prefix/store.json {len(LICENSE)} bytes",
         "LICENSE s3://throwaway/prefix CC-BY-4.0",
         f"PLAN {base}/events.jsonl.zst {len(compressed)} bytes",
         f"PLAN {base}/run.json {(directory / 'run.json').stat().st_size} bytes",
@@ -225,7 +225,7 @@ def test_gate_reports_failure_and_continues(publication, bucket, capsys, damage)
     keys = objects(bucket)
     assert not any(directory.name in key for key in keys)
     assert any(good.name in key for key in keys)
-    assert keys.pop("prefix/license.json") == LICENSE
+    assert keys.pop("prefix/store.json") == LICENSE
     assert len(keys) == 2 and all(key.startswith("prefix/runs/") for key in keys)
 
 
@@ -239,7 +239,7 @@ def test_stem_and_experiment_selection(publication, bucket, stem):
     keys = objects(bucket)
     assert not any(other.name in key for key in keys)
     selected = [second] if stem == "run" else [directory, second]
-    assert set(keys) == {"prefix/license.json"} | {
+    assert set(keys) == {"prefix/store.json"} | {
         f"prefix/runs/{run.parent.name}/{run.name}/{filename}"
         for run in selected for filename in ["events.jsonl.zst", "run.json"]
     }
@@ -251,16 +251,16 @@ def test_partial_existing_run_is_not_replaced(publication, bucket, capsys):
     bucket.put_object(Bucket="throwaway", Key=key, Body=b"original")
     assert invoke() == 1
     assert "refusing to overwrite" in capsys.readouterr().err
-    assert objects(bucket) == {"prefix/license.json": LICENSE, key: b"original"}
+    assert objects(bucket) == {"prefix/store.json": LICENSE, key: b"original"}
 
 
 def test_first_publish_declares_license_and_later_publishes_reuse_it(publication, bucket, monkeypatch, capsys):
     directory, invoke = publication
     assert invoke() == 0
-    assert objects(bucket)["prefix/license.json"] == LICENSE
-    assert bucket.head_object(Bucket="throwaway", Key="prefix/license.json")["ContentType"] == "application/json"
+    assert objects(bucket)["prefix/store.json"] == LICENSE
+    assert bucket.head_object(Bucket="throwaway", Key="prefix/store.json")["ContentType"] == "application/json"
     assert capsys.readouterr().out.splitlines()[:2] == [
-        f"PUT s3://throwaway/prefix/license.json {len(LICENSE)} bytes",
+        f"PUT s3://throwaway/prefix/store.json {len(LICENSE)} bytes",
         "LICENSE s3://throwaway/prefix CC-BY-4.0",
     ]
     second = clone(directory, 2)
@@ -270,23 +270,23 @@ def test_first_publish_declares_license_and_later_publishes_reuse_it(publication
         assert invoke(*args, f"{second.parent.name}/{second.name}", license=None) == 0
         output = capsys.readouterr().out.splitlines()
         assert output[0] == "LICENSE s3://throwaway/prefix CC-BY-4.0"
-        assert not any("license.json" in line for line in output)
+        assert not any("store.json" in line for line in output)
     keys = objects(bucket)
-    assert keys["prefix/license.json"] == LICENSE
+    assert keys["prefix/store.json"] == LICENSE
     assert f"prefix/runs/{second.parent.name}/{second.name}/run.json" in keys
 
 
 @pytest.mark.parametrize("preview", [False, True])
 def test_mismatching_license_fails_before_any_run_upload(publication, bucket, capsys, preview):
     _, invoke = publication
-    declared = b'{"v":0,"spdx":"CC0-1.0"}\n'
-    bucket.put_object(Bucket="throwaway", Key="prefix/license.json", Body=declared)
+    declared = b'{"v":0,"license":"CC0-1.0"}\n'
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=declared)
     assert invoke(*(["--dry-run"] if preview else [])) == 1
     output = capsys.readouterr()
-    assert output.err == ("publish: FAIL: s3://throwaway/prefix/license.json declares CC0-1.0, not CC-BY-4.0; "
+    assert output.err == ("publish: FAIL: s3://throwaway/prefix/store.json declares CC0-1.0, not CC-BY-4.0; "
                           "pass --license CC0-1.0 or choose a new prefix\n")
     assert output.out == ""
-    assert objects(bucket) == {"prefix/license.json": declared}
+    assert objects(bucket) == {"prefix/store.json": declared}
 
 
 @pytest.mark.parametrize("preview", [False, True])
@@ -300,28 +300,28 @@ def test_undeclared_target_without_license_fails_off_a_terminal(publication, buc
 
 
 @pytest.mark.parametrize("body", [
-    b"{", b"\xff", b"[]", b'{"v":0}', b'{"spdx":"MIT"}', b'{"v":1,"spdx":"MIT"}', b'{"v":false,"spdx":"MIT"}',
-    b'{"v":0,"spdx":"MIT License"}', b'{"v":0,"spdx":""}', b'{"v":0,"spdx":"MIT","extra":1}',
+    b"{", b"\xff", b"[]", b'{"license":"MIT"}', b'{"v":1,"license":"MIT"}', b'{"v":false,"license":"MIT"}',
+    b'{"v":0,"license":"MIT License"}', b'{"v":0,"license":""}', b'{"v":0,"license":7}', b'{"v":0,"license":null}',
 ])
 @pytest.mark.parametrize("license", [None, "MIT"])
 def test_malformed_license_declaration_fails_without_replacing_it(publication, bucket, capsys, body, license):
     _, invoke = publication
-    bucket.put_object(Bucket="throwaway", Key="prefix/license.json", Body=body)
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=body)
     assert invoke(license=license) == 1
     output = capsys.readouterr()
-    assert output.err.startswith("publish: FAIL: s3://throwaway/prefix/license.json: malformed license declaration")
+    assert output.err.startswith("publish: FAIL: s3://throwaway/prefix/store.json: malformed store declaration")
     assert output.out == ""
-    assert objects(bucket) == {"prefix/license.json": body}
+    assert objects(bucket) == {"prefix/store.json": body}
 
 
 @pytest.mark.parametrize("preview", [False, True])
 @pytest.mark.parametrize("target, key, where", [
-    ("s3://throwaway/prefix", "prefix/license.json", "s3://throwaway/prefix"),
-    ("s3://throwaway", "license.json", "s3://throwaway/"),
+    ("s3://throwaway/prefix", "prefix/store.json", "s3://throwaway/prefix"),
+    ("s3://throwaway", "store.json", "s3://throwaway/"),
 ])
 def test_license_is_declared_for_an_existing_prefix_without_local_runs(bucket, tmp_path, monkeypatch, capsys,
                                                                        preview, target, key, where):
-    existing = f"{key.removesuffix('license.json')}runs/c-e/r/run.json"
+    existing = f"{key.removesuffix('store.json')}runs/c-e/r/run.json"
     bucket.put_object(Bucket="throwaway", Key=existing, Body=b"existing")
     empty = tmp_path / "empty"
     empty.mkdir()
@@ -366,10 +366,10 @@ def test_terminal_prompt_offers_licenses_on_stderr(publication, bucket, monkeypa
     assert f"prefix/runs/{directory.parent.name}/{directory.name}/run.json" in keys
     if expected == "NONE":
         assert "LICENSE s3://throwaway/prefix undeclared" in output.out.splitlines()
-        assert "prefix/license.json" not in keys
+        assert "prefix/store.json" not in keys
     else:
         assert f"LICENSE s3://throwaway/prefix {expected}" in output.out.splitlines()
-        assert keys["prefix/license.json"] == f'{{"v":0,"spdx":"{expected}"}}\n'.encode()
+        assert keys["prefix/store.json"] == f'{{"v":0,"license":"{expected}"}}\n'.encode()
 
 
 @pytest.mark.parametrize("preview", [False, True])
@@ -380,7 +380,7 @@ def test_no_license_writes_no_declaration(publication, bucket, capsys, preview, 
     output = capsys.readouterr()
     assert output.err == ""
     assert output.out.splitlines()[0] == "LICENSE s3://throwaway/prefix undeclared"
-    assert not any("license.json" in line for line in output.out.splitlines())
+    assert not any("store.json" in line for line in output.out.splitlines())
     base = f"prefix/runs/{directory.parent.name}/{directory.name}"
     assert set(objects(bucket)) == (set() if preview else {f"{base}/events.jsonl.zst", f"{base}/run.json"})
 
@@ -388,14 +388,14 @@ def test_no_license_writes_no_declaration(publication, bucket, capsys, preview, 
 @pytest.mark.parametrize("preview", [False, True])
 def test_no_license_publishes_under_an_existing_declaration_with_a_warning(publication, bucket, capsys, preview):
     directory, invoke = publication
-    bucket.put_object(Bucket="throwaway", Key="prefix/license.json", Body=LICENSE)
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=LICENSE)
     assert invoke(*(["--dry-run"] if preview else []), license="NONE") == 0
     output = capsys.readouterr()
-    assert output.err == ("publish: WARNING: s3://throwaway/prefix/license.json declares CC-BY-4.0; "
+    assert output.err == ("publish: WARNING: s3://throwaway/prefix/store.json declares CC-BY-4.0; "
                           "publishing under it\n")
     assert output.out.splitlines()[0] == "LICENSE s3://throwaway/prefix CC-BY-4.0"
     keys = objects(bucket)
-    assert keys.pop("prefix/license.json") == LICENSE
+    assert keys.pop("prefix/store.json") == LICENSE
     base = f"prefix/runs/{directory.parent.name}/{directory.name}"
     assert set(keys) == (set() if preview else {f"{base}/events.jsonl.zst", f"{base}/run.json"})
 
@@ -404,12 +404,25 @@ def test_no_license_publishes_under_an_existing_declaration_with_a_warning(publi
 @pytest.mark.parametrize("license", [None, "NONE", "CC-BY-4.0"])
 def test_handwritten_non_license_declaration_is_refused(publication, bucket, capsys, spdx, license):
     _, invoke = publication
-    body = f'{{"v":0,"spdx":"{spdx}"}}\n'.encode()
-    bucket.put_object(Bucket="throwaway", Key="prefix/license.json", Body=body)
+    body = f'{{"v":0,"license":"{spdx}"}}\n'.encode()
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=body)
     assert invoke(license=license) == 1
-    assert capsys.readouterr().err == (f"publish: FAIL: s3://throwaway/prefix/license.json: "
-                                       f"{spdx} is not a license; license.json must name one\n")
-    assert objects(bucket) == {"prefix/license.json": body}
+    assert capsys.readouterr().err == (f"publish: FAIL: s3://throwaway/prefix/store.json: "
+                                       f"{spdx} is not a license; store.json must name one or omit it\n")
+    assert objects(bucket) == {"prefix/store.json": body}
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_license_is_added_to_a_store_declaration_that_names_none(publication, bucket, capsys, preview):
+    _, invoke = publication
+    body = b'{"v":0,"note":"kept"}\n'
+    bucket.put_object(Bucket="throwaway", Key="prefix/store.json", Body=body)
+    assert invoke(license=None) == 1
+    assert capsys.readouterr().err == "publish: FAIL: target declares no license; pass --license SPDX\n"
+    assert objects(bucket) == {"prefix/store.json": body}
+    assert invoke(*(["--dry-run"] if preview else [])) == 0
+    assert objects(bucket)["prefix/store.json"] == (
+        body if preview else b'{"v":0,"note":"kept","license":"CC-BY-4.0"}\n')
 
 
 def test_license_declaration_gets_then_puts_once(bucket):
@@ -420,8 +433,8 @@ def test_license_declaration_gets_then_puts_once(bucket):
     publisher.s3.meta.events.register("before-parameter-build.s3", record)
     assert publisher.declare_license("CC-BY-4.0", log=lambda _: None) == "CC-BY-4.0"
     assert publisher.declare_license(None, log=lambda _: None) == "CC-BY-4.0"
-    assert calls == [("GetObject", "prefix/license.json"), ("PutObject", "prefix/license.json"),
-                     ("GetObject", "prefix/license.json")]
+    assert calls == [("GetObject", "prefix/store.json"), ("PutObject", "prefix/store.json"),
+                     ("GetObject", "prefix/store.json")]
 
 
 @pytest.mark.parametrize("profile", [None, "throwaway"])
