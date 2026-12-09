@@ -11,7 +11,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(shutil.which("nix-instantiate") is None, reason="requires Nix")
-EXPRESSION = '''{ repo, origin, rev ? null, narHash ? null, resultJson ? "[]" }:
+EXPRESSION = '''{ repo, rev ? null, narHash ? null, resultJson ? "[]" }:
 let
   root = builtins.toPath repo;
   base = (import (root + "/default.nix") {}).pkgs;
@@ -22,7 +22,7 @@ let
     writeText = name: text: "/nix/store/fixture-manifest.json";
   };
   reps = import (root + "/pkgs/build-support") {
-    inherit pkgs origin rev narHash;
+    inherit pkgs rev narHash;
     reps-runner = base.hello;
     pyproject-nix = null;
     uv2nix = null;
@@ -37,11 +37,11 @@ in (reps.mkExperiment {
 '''
 
 
-def evaluate(tmp_path, origin, *, rev=None, tree_hash=None, results=None):
+def evaluate(tmp_path, *, rev=None, tree_hash=None, results=None):
     expression = tmp_path / "launcher.nix"
     expression.write_text(EXPRESSION)
     command = ["nix-instantiate", "--eval", "--strict", "--json", str(expression),
-               "--argstr", "repo", str(REPO), "--argstr", "origin", origin]
+               "--argstr", "repo", str(REPO)]
     if rev is not None:
         command += ["--argstr", "rev", rev]
     if tree_hash is not None:
@@ -54,24 +54,13 @@ def evaluate(tmp_path, origin, *, rev=None, tree_hash=None, results=None):
 @pytest.mark.parametrize("rev", [None, "a" * 40])
 @pytest.mark.parametrize("tree_hash", [None, "sha256-packaging-tree"])
 def test_launcher_exports_tree_hash_independently_of_revision(tmp_path, rev, tree_hash):
-    result = evaluate(tmp_path, "github:owner/repo?dir=packaging", rev=rev, tree_hash=tree_hash)
+    result = evaluate(tmp_path, rev=rev, tree_hash=tree_hash)
     assert result.returncode == 0, result.stderr
     exports = dict(shlex.split(line)[1].split("=", 1)
                    for line in json.loads(result.stdout).splitlines() if line.strip().startswith("export "))
     assert exports["REPS_TREE_HASH"] == (tree_hash or "")
-    assert exports["REPS_FETCH_REF"] == (f"github:owner/repo/{rev}?dir=packaging" if rev else "")
-
-
-@pytest.mark.parametrize("origin", [
-    "https://user:token@example.org/repo", "git+https://user:token@example.org/repo",
-    "ssh://git@example.org/repo", "git@example.org:repo",
-    "https://user:token@example.org/repo\n",
-])
-def test_launcher_rejects_userinfo_before_exporting_fetch_ref(tmp_path, origin):
-    result = evaluate(tmp_path, origin, rev="a" * 40)
-    assert result.returncode != 0
-    assert "fetch_ref must not contain userinfo" in result.stderr
-    assert "user:token@" not in result.stderr
+    assert exports["REPS_REV"] == (rev or "")
+    assert "REPS_FETCH_REF" not in exports
 
 
 def test_build_fails_when_schema_pointer_does_not_import(tmp_path):
@@ -82,7 +71,6 @@ def test_build_fails_when_schema_pointer_does_not_import(tmp_path):
         packages = import (root + "/default.nix") {};
         reps = import (root + "/pkgs/build-support") {
           inherit (packages) pkgs reps-runner;
-          origin = "github:test/repo";
           pyproject-nix = null; uv2nix = null; pyproject-build-systems = null;
         };
       in (reps.mkExperiment {
@@ -111,7 +99,6 @@ def test_clean_and_dirty_flake_launches_preserve_provenance(tmp_path):
         inherit (packages) pkgs;
         reps = import (builtins.toPath (@REPO@ + "/pkgs/build-support")) {
           inherit pkgs; inherit (packages) reps-runner;
-          origin = "github:fixture/provenance";
           rev = self.rev or null;
           narHash = self.narHash;
           pyproject-nix = null; uv2nix = null; pyproject-build-systems = null;
@@ -171,7 +158,7 @@ print(json.dumps({"params": json.load(sys.stdin), "seed": int(os.environ["REPS_S
         assert isinstance(start, RunStart)
         assert start.seed == 37
         assert start.source.startswith("content:sha256:")
-        assert start.fetch_ref == (None if dirty else f"github:fixture/provenance/{revision}")
+        assert start.rev == (None if dirty else revision)
         assert start.tree_hash == info["locked"]["narHash"]
         assert start.runtime.experiment_bin.startswith("/nix/store/")
         assert start.runtime.runner_bin.startswith("/nix/store/")
@@ -182,7 +169,7 @@ print(json.dumps({"params": json.load(sys.stdin), "seed": int(os.environ["REPS_S
         meta = json.loads(run_file.read_text())
         for key in ("source", "tree_hash", "params", "seed", "runtime"):
             assert meta["inputs" if key in ("params", "seed") else "provenance"][key] == start.model_dump(mode="json", exclude_none=True)[key]
-        assert meta["provenance"].get("fetch_ref") == start.fetch_ref
+        assert meta["provenance"].get("rev") == start.rev
         assert records[-1].event.state == "completed"
         starts.append(start)
     assert starts[0].source != starts[1].source
@@ -191,15 +178,15 @@ print(json.dumps({"params": json.load(sys.stdin), "seed": int(os.environ["REPS_S
 
 def test_result_names_must_be_unique_at_nix_evaluation(tmp_path):
     declaration = {"name": "score", "type": {"kind": "int"}}
-    unique = evaluate(tmp_path, "github:fixture/repo", results=[declaration])
+    unique = evaluate(tmp_path, results=[declaration])
     assert unique.returncode == 0, unique.stderr
-    duplicate = evaluate(tmp_path, "github:fixture/repo", results=[declaration, declaration])
+    duplicate = evaluate(tmp_path, results=[declaration, declaration])
     assert duplicate.returncode != 0
     assert "duplicate result names" in duplicate.stderr
 
 
 @pytest.mark.parametrize("results", [{"score": {"kind": "int"}}, [{"type": {"kind": "int"}}]])
 def test_result_declarations_require_a_list_and_names(tmp_path, results):
-    result = evaluate(tmp_path, "github:fixture/repo", results=results)
+    result = evaluate(tmp_path, results=results)
     assert result.returncode != 0
     assert "list of declarations with name and type" in result.stderr

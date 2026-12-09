@@ -20,7 +20,6 @@ nix run .#inspect-hello -- --describe
 | `schema` | Payload union identity and export: `{ "version": 0, "models": "module:attribute", "path": "/nix/store/.../schema.json" }`. Separate from the manifest file's `schema_version`. |
 | `results` | Ordered list of possible result declarations (see below), each with a unique `name`. The runner warns on repeated or undeclared result events; readers derive the last emitted value for each declared name. |
 | `env` | Optional experiment metadata. It does not cause the runner to inject arbitrary variables or provision services. |
-| `origin` | Packaging repository reference, separate from a run's pinned fetch reference. |
 | `links` | External references, each with `label` and `url`. |
 
 The source identity and executable are wrapper settings, not manifest fields. [`reps.mkExperiment`](../authoring/experiments.md) takes `name`, `summary`, `params`, `program` and `src`, with optional `results`, `schema`, `schemaPython`, `sharedSrcs`, `env` and `links`. Schema defaults to version 0 and `reps_events:Payload`; typed experiments supply their own union pointer and `schemaPython = "${env}/bin/python"` from the built program environment. Packaging imports that pointer and calls `export_schema`, failing the build if it cannot import. `schema.json` and the shared export sit beside the manifest, along with a `python` link to the schema interpreter used by `reps-runner verify`; `schema.path` is generated, not author-supplied.

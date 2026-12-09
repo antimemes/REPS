@@ -157,7 +157,6 @@ def test_shipped_readmes_follow_presentation_format():
         "rounds", "collapsed", "survival_months", "total_harvest", "gain_per_agent",
         "final_resource", "equality", "over_usage",
     ]
-    assert not (root / "experiments/govsim/README.mdx").exists()
     assert govsim["readme"] == (root / "experiments/govsim/README.md").read_text()
     assert "](figures/" not in govsim["readme"]
     assert not any(path.is_file() for path in (catalog / "assets/govsim").rglob("*"))
@@ -178,19 +177,13 @@ def test_shipped_readmes_follow_presentation_format():
 
 
 @pytest.mark.skipif(shutil.which("nix-build") is None, reason="requires Nix")
-@pytest.mark.parametrize("formats", [("md",), ("mdx",), ("md", "mdx")])
-def test_registry_readme_formats(tmp_path, formats):
-    """Build the real registry against one disposable experiment directory."""
+def test_registry_readme(tmp_path):
+    """Build a registry from one disposable experiment directory."""
     root = Path(__file__).resolve().parents[2]
-    fixture = tmp_path / "checkout"
-    shutil.copytree(root / "pkgs", fixture / "pkgs")
-    for name in ("runner", "lib"):
-        (fixture / name).symlink_to(root / name, target_is_directory=True)
-    experiment = fixture / "experiments/readme-fixture"
+    experiment = tmp_path / "experiments/readme-fixture"
     experiment.mkdir(parents=True)
     text = "# Fixture\n\nDocumentation from the experiment directory.\n"
-    for suffix in formats:
-        (experiment / f"README.{suffix}").write_text(text)
+    (experiment / "README.md").write_text(text)
     (experiment / "overview.svg").write_text("<svg/>")
     (experiment / "package.nix").write_text('''{ reps }: {
       readme-fixture = reps.mkExperiment {
@@ -203,20 +196,16 @@ def test_registry_readme_formats(tmp_path, formats):
       let
         root = builtins.toPath repo;
         sources = import (root + "/pkgs/locked-sources.nix") {};
-        reps = import (builtins.toPath fixture + "/pkgs/top-level") {
+        reps = import (root + "/pkgs/top-level") {
           pkgs = (import (root + "/default.nix") {}).pkgs;
           inherit (sources) pyproject-nix uv2nix pyproject-build-systems;
         };
-      in reps.manifests
+      in (reps.mkRegistry (builtins.toPath fixture)).manifests
     ''')
     result = subprocess.run([
         "nix-build", "--no-out-link", str(expression), "--argstr", "repo", str(root),
-        "--argstr", "fixture", str(fixture),
+        "--argstr", "fixture", str(experiment.parent),
     ], capture_output=True, text=True, timeout=180)
-    if "mdx" in formats:
-        assert result.returncode != 0
-        assert "experiment readme-fixture: README.mdx is no longer supported; write README.md" in result.stderr
-        return
     assert result.returncode == 0, result.stderr
     catalog = Path(result.stdout.strip())
     manifest = json.loads((catalog / "readme-fixture.json").read_text())

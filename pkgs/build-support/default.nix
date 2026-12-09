@@ -4,28 +4,15 @@
 #
 # `rev`/`narHash` describe the source tree being evaluated (null = unknown): the
 # flake door passes them from its sourceInfo; the classic door knows only a
-# revision from the .git-revision stamp or repsRev argument. `origin` is the fetchable ref without
-# a rev — a source cannot know its URL, thus it is stated one time at the call site.
+# revision from the .git-revision stamp.
 # `reps-runner` arrives by argument, thus overriding the runner reaches all
 # experiments.
-{ pkgs, origin, reps-runner, pyproject-nix, uv2nix, pyproject-build-systems
+{ pkgs, reps-runner, pyproject-nix, uv2nix, pyproject-build-systems
 , rev ? null, narHash ? null
 }:
 
 let
   inherit (pkgs) lib;
-
-  # The fetchable reproducibility ref: the pinned rev spliced into the origin ref (in
-  # front of a ?dir=... query). This is NOT condition identity (see mkExperiment's
-  # per-experiment content `source` below) — it is recorded for each run, thus a run can be
-  # run again from a pinned source.
-  refParts = lib.splitString "?" origin;
-  fetchRef =
-    if rev != null && rev != "" then
-      builtins.head refParts + "/${rev}"
-      + lib.optionalString (builtins.length refParts > 1)
-        "?${lib.concatStringsSep "?" (builtins.tail refParts)}"
-    else null;
 
   # types.llm controls its hints: each llm-typed param gets the model
   # catalog (lib/model-catalog) appended to its suggestions at eval time, thus no
@@ -272,7 +259,7 @@ in
       # rev. Thus editing one experiment's directory cannot change another's condition_id.
       # Interpreter declarations are source; platform and runner closures,
       # web, docs and repeated lock dev metadata are outside identity.
-      # The fetchable rev (`fetchRef`) is recorded
+      # The pinned clean revision (`rev`) is recorded
       # separately for reproducibility — also not identity.
       srcs = (if builtins.isList src then src else [ src ]) ++ sharedSrcs;
       # dev-loop artifacts are NOT identity (isDevArtifact above): a `uv run`
@@ -280,13 +267,11 @@ in
       source = "content:sha256:" + builtins.hashString "sha256" (lib.concatStringsSep "\n"
         (lib.imap0 (i: p: "${identityImport "reps-src-${name}-${toString i}" p}") srcs));
 
-      # `origin` identifies the packaging repository in catalog metadata; it is
-      # not part of `src` and is distinct from the pinned fetchRef
       manifestInput = pkgs.writeText "reps-manifest-${name}-input.json" (builtins.toJSON ({
         schema_version = 1;
         params = withLlmHints params;
         # Result sequence is authored explicitly and kept when serialized.
-        inherit name summary env origin links schema results;
+        inherit name summary env links schema results;
       } // lib.optionalAttrs (readme != null) { inherit readme; }));
       # Import from the program environment the build makes. A bad module:attr
       # pointer is a build error, before the launcher or catalog can be used.
@@ -312,10 +297,7 @@ in
         PY
       '';
       manifest = "${schemaBundle}/manifest.json";
-      app = assert lib.assertMsg
-        (fetchRef == null || builtins.match "([^:]+://)?[^/?#]*@(.|[[:space:]])*" fetchRef == null)
-        "fetch_ref must not contain userinfo";
-        pkgs.writeShellApplication {
+      app = pkgs.writeShellApplication {
         name = "reps-${name}";
         runtimeInputs = [ reps-runner ];
         text = ''
@@ -324,7 +306,7 @@ in
           export REPS_RUNNER_BIN=${lib.escapeShellArg (lib.getExe reps-runner)}
           export REPS_NIX_SYSTEM=${lib.escapeShellArg pkgs.stdenv.hostPlatform.system}
           export REPS_SOURCE=${lib.escapeShellArg source}
-          export REPS_FETCH_REF=${lib.escapeShellArg (if fetchRef != null then fetchRef else "")}
+          export REPS_REV=${lib.escapeShellArg (if rev != null then rev else "")}
           export REPS_TREE_HASH=${lib.escapeShellArg (if narHash != null then narHash else "")}
           exec "$REPS_RUNNER_BIN" "$@"
         '';

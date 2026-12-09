@@ -153,7 +153,7 @@ operational terminal logs separate from the evidence.
 
 ## How do I keep the source version?
 
-A run records `source`, the experiment's declared content identity, and `fetch_ref`, a repository reference intended for fetching the source. The reference is omitted when no pinned clean revision is known. The launcher also records `tree_hash`, the packaging tree’s NAR hash, when available for either clean or dirty trees; a hash alone cannot recover unsaved working-tree content. Preserve your working tree separately when running local modifications.
+A run records `source`, the experiment's declared content identity, and `rev`, the commit hash of the pinned clean revision the packaging was built from. The revision is omitted when no pinned clean revision is known. The launcher also records `tree_hash`, the packaging tree’s NAR hash, when available for either clean or dirty trees; a hash alone cannot recover unsaved working-tree content. Preserve your working tree separately when running local modifications.
 
 For reproduction, select the recorded repository revision rather than moving `main` or a registry alias that can change. [Working with Nix](nix.md#how-do-i-pin-a-source-version) gives the source forms. Compare the resolved condition with `--dry-run` before executing.
 
@@ -163,7 +163,7 @@ For a clean, public revision built with its default Nix inputs, that revision al
 
 The experiment name, declared source content and parameter values match. It does not establish equal model behavior or complete equivalence of the execution environment.
 
-The condition hash excludes seeds, credential profiles, endpoints, the shared runner, platform and fetch reference. An experiment author chooses the source paths included in identity. A model ID is included as an input string, but a provider can change what a moving model alias resolves to.
+The condition hash excludes seeds, credential profiles, endpoints, the shared runner, platform and revision. An experiment author chooses the source paths included in identity. A model ID is included as an input string, but a provider can change what a moving model alias resolves to.
 
 Self-hosted IDs name the serving stack: `vllm/Qwen/Qwen2.5-7B-Instruct` uses an
 upstream repo id, while `ollama/qwen2.5:7b-instruct-fp16` uses an Ollama library

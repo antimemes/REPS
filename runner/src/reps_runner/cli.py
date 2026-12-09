@@ -1,7 +1,7 @@
 """reps-runner CLI.
 
 Invoked through the mkExperiment wrapper, which bakes REPS_MANIFEST, REPS_EXPERIMENT_BIN,
-REPS_SOURCE (per-experiment content identity), REPS_FETCH_REF (pinned clean repo rev),
+REPS_SOURCE (per-experiment content identity), REPS_REV (pinned clean repo rev),
 and REPS_TREE_HASH (packaging-tree narHash, when known)
 into the environment. One invocation resolves one condition and executes one
 run locally; there is no server in the execution path.
@@ -23,7 +23,7 @@ from reps_events import Json
 
 from . import credentials
 from .canonical import abbrev, condition_id
-from .protocol import check_vocabulary_version, execute_run, validate_fetch_ref
+from .protocol import check_vocabulary_version, execute_run, validate_rev
 from .schema import (
     Manifest,
     MissingParamsError,
@@ -81,6 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--license", metavar="SPDX",
                    help="license for --publish, declared once for the prefix, or NONE to declare none; "
                         "resolved before the run starts")
+    p.add_argument("--repository", metavar="REF",
+                   help="repository for --publish that the run's commit belongs to, declared once for the prefix, "
+                        "such as github:OWNER/REPO; resolved before the run starts")
     p.add_argument("--seed", type=seed, metavar="N",
                    help="run seed in 0..2147483647, recorded unchanged (random if omitted)")
     p.add_argument("--data-dir", metavar="DIR",
@@ -175,11 +178,13 @@ def main() -> int:
     if args.profile is not None and "=" in args.profile:
         parser.error("AWS --profile NAME cannot contain =; use --credential SET=NAME for credentials")
     if args.publish:
-        from .publish import check_spdx, parse_target, PublishError
+        from .publish import check_repository, check_spdx, parse_target, PublishError
         try:
             parse_target(args.publish)
             if args.license is not None:
                 args.license = check_spdx(args.license)
+            if args.repository is not None:
+                check_repository(args.repository)
         except PublishError as exc:
             parser.error(str(exc))
 
@@ -192,12 +197,12 @@ def main() -> int:
     manifest = load_manifest(manifest_path)
     # Identity vs reproducibility: REPS_SOURCE is this experiment's content id — it
     # alone feeds the condition hash, thus editing one experiment subtree does not move
-    # another's. REPS_FETCH_REF is the fetchable repo rev, recorded for reproducibility.
+    # another's. REPS_REV is the pinned clean repo rev, recorded for reproducibility.
     source = os.environ.get("REPS_SOURCE") or "dirty:unknown"
     try:
-        fetch_ref = validate_fetch_ref(os.environ.get("REPS_FETCH_REF"))
+        rev = validate_rev(os.environ.get("REPS_REV"))
     except ValueError:
-        _log("fetch_ref must be a valid reference without userinfo")
+        _log("rev must be a full lowercase hexadecimal commit hash")
         return 2
     tree_hash = os.environ.get("REPS_TREE_HASH") or None
 
@@ -244,11 +249,12 @@ def main() -> int:
     # prompt — remembered selection, then default profile, then exit 2 with the fix.
     realized = cond["params"]  # no distributions in the MVP: realized ARE the spec params
     interactive = sys.stdin.isatty() and not args.non_interactive
-    spdx = None
+    spdx = repository = None
     if args.publish:
-        from .publish import failure, resolve_license
+        from .publish import failure, resolve_store
         try:
-            spdx = resolve_license(args.publish, args.license, profile=args.profile, interactive=interactive)
+            spdx, repository = resolve_store(args.publish, args.license, args.repository,
+                                             profile=args.profile, interactive=interactive)
         except Exception as exc:
             _log(f"publish: {failure(exc)}")
             return 2
@@ -288,7 +294,7 @@ def main() -> int:
             params=realized,
             condition_id=cond["cid"],
             source=source,
-            fetch_ref=fetch_ref,
+            rev=rev,
             tree_hash=tree_hash,
             seed=seed,
             store=store,
@@ -304,7 +310,7 @@ def main() -> int:
     if args.publish:
         from .publish import publish_run, failure
         try:
-            publish_run(store.dir, args.publish, profile=args.profile, license=spdx,
+            publish_run(store.dir, args.publish, profile=args.profile, license=spdx, repository=repository,
                         manifest=Path(manifest_path), log=_log)
         except Exception as exc:
             _log(f"publish failed: {failure(exc)}")

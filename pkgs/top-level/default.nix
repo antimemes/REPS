@@ -1,7 +1,7 @@
-# The wiring: experiments/ is autoimported into a callPackage scope; REPS's tools
-# are defined here, all-packages.nix style. Entries are functions of their
-# dependencies; the scope injects them by argument name and makes everything
-# overridable.
+# The wiring: REPS's tools are defined in a callPackage scope here, all-packages.nix
+# style, and the experiments of a directory are called through it. Entries are
+# functions of their dependencies; the scope injects them by argument name and makes
+# everything overridable.
 #
 # The registry convention:
 #
@@ -13,104 +13,103 @@
 # experiments/ holds experiment code only; everything REPS-specific (this wiring,
 # build-support, tool packaging) lives in pkgs/ and the tools' source trees
 # (runner/).
+#
+# `rev` and `narHash` describe the tree of the repository whose experiments are called
+# (null = unknown).
 { pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null }:
 
 let
   inherit (pkgs) lib;
 
-  origin = "github:antimemes/REPS";
+  scope = lib.makeScope pkgs.newScope (final: {
+    pyproject-nix = import pyproject-nix { inherit lib; };
+    uv2nix = import uv2nix { inherit lib; inherit (final) pyproject-nix; };
+    pyproject-build-systems = import pyproject-build-systems {
+      inherit lib;
+      inherit (final) pyproject-nix uv2nix;
+    };
 
-  experimentsDir = ../../experiments;
+    # build support — the `reps` attrset experiment declarations take as an argument.
+    reps = final.callPackage ../build-support {
+      inherit rev narHash;
+    };
 
-  dirNames =
-    if builtins.pathExists experimentsDir then
-      lib.attrNames
-        (lib.filterAttrs
-          (name: _: builtins.pathExists (experimentsDir + "/${name}/package.nix"))
-          (builtins.readDir experimentsDir))
-    else [ ];
+    # REPS's tools; the reps- prefix keeps them out of the registry's bare namespace.
+    # The runner is packaged from its uv.lock (uv2nix) — see runner/default.nix,
+    # and why its workspace import cannot go through reps.cleanImport.
+    reps-runner = final.callPackage ../../runner { };
+  });
 
-  scope = lib.makeScope pkgs.newScope (final:
-    {
-      pyproject-nix = import pyproject-nix { inherit lib; };
-      uv2nix = import uv2nix { inherit lib; inherit (final) pyproject-nix; };
-      pyproject-build-systems = import pyproject-build-systems {
-        inherit lib;
-        inherit (final) pyproject-nix uv2nix;
-      };
-
-      # build support — the `reps` attrset experiment declarations take as an argument.
-      reps = final.callPackage ../build-support {
-        inherit origin rev narHash;
-      };
-
-      # REPS's tools; the reps- prefix keeps them out of the registry's bare namespace.
-      # The runner is packaged from its uv.lock (uv2nix) — see runner/default.nix,
-      # and why its workspace import cannot go through reps.cleanImport.
-      reps-runner = final.callPackage ../../runner { };
-
-    }
-    # experiments/<dir>/package.nix → { <experiment-name> = mkExperiment …; }
-    // lib.mapAttrs'
-      (name: _:
-        let
-          directory = experimentsDir + "/${name}";
-          markdown = directory + "/README.md";
-          hasMarkdown = builtins.pathExists markdown;
-        in
-        if builtins.pathExists (directory + "/README.mdx") then
-          throw "experiment ${name}: README.mdx is no longer supported; write README.md"
-        else lib.nameValuePair "experiments-${name}"
-        (final.callPackage (directory + "/package.nix") {
-          # A directory can declare several experiments; they share its README.
-          # Markdown ships in manifests, with images in the catalog assets.
-          reps = final.reps // {
-            mkExperiment = args: let experiment = final.reps.mkExperiment (args // {
-              readme = if hasMarkdown then builtins.readFile markdown else null;
-              # Package committed images; illustration tools are not build inputs.
-              readmeAssets = lib.cleanSourceWith {
-                src = directory;
-                name = "reps-readme-assets-${name}";
-                filter = path: type: (type == "directory"
-                  && !(lib.hasPrefix "." (baseNameOf path))
-                  && !(builtins.elem (baseNameOf path) [ "node_modules" "__pycache__" ])) ||
-                  (type == "regular" && builtins.match ".*\\.(svg|png|jpg|jpeg|gif|webp)" path != null);
-              };
-            }); in experiment // lib.optionalAttrs (builtins.pathExists (directory + "/tests/default.nix")) {
-              # Keep nixpkgs' passthru.tests convention on our experiment attrset.
-              passthru = (experiment.passthru or { }) // {
-                tests = removeAttrs
-                  (final.callPackage (directory + "/tests/default.nix") { inherit experiment; })
-                  [ "override" "overrideDerivation" ];
-              };
+  # The experiments one directory declares:
+  # <directory>/package.nix → { <experiment-name> = mkExperiment …; }
+  experimentsIn = name: directory:
+    let
+      markdown = directory + "/README.md";
+      hasMarkdown = builtins.pathExists markdown;
+    in
+    # callPackage decorates the set with override/overrideDerivation — drop those
+    removeAttrs
+      (scope.callPackage (directory + "/package.nix") {
+        # A directory can declare several experiments; they share its README.
+        # Markdown ships in manifests, with images in the catalog assets.
+        reps = scope.reps // {
+          mkExperiment = args: let experiment = scope.reps.mkExperiment (args // {
+            readme = if hasMarkdown then builtins.readFile markdown else null;
+            # Package committed images; illustration tools are not build inputs.
+            readmeAssets = lib.cleanSourceWith {
+              src = directory;
+              name = "reps-readme-assets-${name}";
+              filter = path: type: (type == "directory"
+                && !(lib.hasPrefix "." (baseNameOf path))
+                && !(builtins.elem (baseNameOf path) [ "node_modules" "__pycache__" ])) ||
+                (type == "regular" && builtins.match ".*\\.(svg|png|jpg|jpeg|gif|webp)" path != null);
+            };
+          }); in experiment // lib.optionalAttrs (builtins.pathExists (directory + "/tests/default.nix")) {
+            # Keep nixpkgs' passthru.tests convention on our experiment attrset.
+            passthru = (experiment.passthru or { }) // {
+              tests = removeAttrs
+                (scope.callPackage (directory + "/tests/default.nix") { inherit experiment; })
+                [ "override" "overrideDerivation" ];
             };
           };
-        }))
-      (lib.genAttrs dirNames (_: null)));
+        };
+      })
+      [ "override" "overrideDerivation" ];
 
-  # flatten each directory's set into the experiment registry, refusing name
-  # collisions (callPackage decorates each set with override/overrideDerivation —
-  # drop those)
-  registry = lib.foldl'
-    (acc: setRaw:
-      let
-        set = removeAttrs setRaw [ "override" "overrideDerivation" ];
-        dup = builtins.attrNames (builtins.intersectAttrs acc set);
-      in
-      if dup != [ ] then throw "duplicate experiment name(s): ${toString dup}"
-      else acc // set)
-    { }
-    (map (name: scope."experiments-${name}") dirNames);
-  catalog = pkgs.linkFarm "reps-manifests"
-    (lib.concatLists (lib.mapAttrsToList
-      (name: exp: [{ name = "${name}.json"; path = exp.manifest; }]
-        ++ lib.optional (exp.readmeAssets != null) {
-          name = "assets/${name}"; path = exp.readmeAssets;
-        }) registry));
+  # The registry of a directory of experiment directories: each one's experiments
+  # in one flat set, refusing name collisions, and the catalog of their manifests.
+  mkRegistry = directory:
+    let
+      dirNames =
+        if builtins.pathExists directory then
+          lib.attrNames
+            (lib.filterAttrs
+              (name: _: builtins.pathExists (directory + "/${name}/package.nix"))
+              (builtins.readDir directory))
+        else [ ];
+      experiments = lib.foldl'
+        (acc: name:
+          let
+            set = experimentsIn name (directory + "/${name}");
+            dup = builtins.attrNames (builtins.intersectAttrs acc set);
+          in
+          if dup != [ ] then throw "duplicate experiment name(s): ${toString dup}"
+          else acc // set)
+        { }
+        dirNames;
+    in
+    {
+      inherit experiments;
+      manifests = pkgs.linkFarm "reps-manifests"
+        (lib.concatLists (lib.mapAttrsToList
+          (name: exp: [{ name = "${name}.json"; path = exp.manifest; }]
+            ++ lib.optional (exp.readmeAssets != null) {
+              name = "assets/${name}"; path = exp.readmeAssets;
+            }) experiments));
+    };
 
 in
 {
-  experiments = registry;
-  manifests = catalog;
   inherit (scope) reps reps-runner;
+  inherit experimentsIn mkRegistry;
 }

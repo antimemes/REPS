@@ -20,7 +20,7 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
-from reps_events import Json
+from reps_events import Json, migrate_record
 import zstandard
 
 from .store import condition_name, resolve_data_dir
@@ -45,22 +45,62 @@ def check_spdx(value: str) -> str:
     return NONE if value.upper() == NONE else value
 
 
-def license_body(spdx: str) -> bytes:
-    return (json.dumps({"v": 0, "spdx": spdx}, separators=(",", ":")) + "\n").encode()
+REPOSITORY = re.compile(r"[a-z][a-z0-9+.-]*:[^\s?#]+")
 
 
-def parse_license(body: bytes) -> str:
+def valid_repository(value: str) -> bool:
+    return bool(REPOSITORY.fullmatch(value)) and "@" not in urlsplit(value).netloc
+
+
+def check_repository(value: str) -> str:
+    """A valid --repository value; the message does not repeat a value that can hold credentials."""
+    if not valid_repository(value):
+        raise PublishError("--repository must be a repository reference without credentials, query or fragment, "
+                           "such as github:OWNER/REPO")
+    return value
+
+
+MALFORMED = ('malformed store declaration; expected '
+             '{"v":0,"license":"<SPDX identifier>","repository":"<repository reference>"}')
+
+
+def store_body(fields: dict[str, Json]) -> bytes:
+    return (json.dumps({"v": 0, **fields}, separators=(",", ":")) + "\n").encode()
+
+
+def parse_store(body: bytes) -> dict[str, Json]:
+    """The fields a prefix's store.json declares, without its version."""
     try:
         value: Json = json.loads(body)
     except ValueError:
         value = None
-    spdx = value.get("spdx") if isinstance(value, dict) else None
-    if not (isinstance(value, dict) and set(value) == {"v", "spdx"} and type(value["v"]) is int
-            and value["v"] == 0 and isinstance(spdx, str) and SPDX.fullmatch(spdx)):
-        raise PublishError('malformed license declaration; expected {"v":0,"spdx":"<SPDX identifier>"}')
+    if not (isinstance(value, dict) and type(value.get("v")) is int and value["v"] == 0):
+        raise PublishError(MALFORMED)
+    return {key: field for key, field in value.items() if key != "v"}
+
+
+def parse_license(body: bytes) -> str | None:
+    """The license a store.json declares, or None when it declares none."""
+    fields = parse_store(body)
+    if "license" not in fields:
+        return None
+    spdx = fields["license"]
+    if not (isinstance(spdx, str) and SPDX.fullmatch(spdx)):
+        raise PublishError(MALFORMED)
     if spdx.upper() in {NONE, "NOASSERTION"}:
-        raise PublishError(f"{spdx} is not a license; license.json must name one")
+        raise PublishError(f"{spdx} is not a license; store.json must name one or omit it")
     return spdx
+
+
+def parse_repository(body: bytes) -> str | None:
+    """The repository a store.json declares, or None when it declares none."""
+    fields = parse_store(body)
+    if "repository" not in fields:
+        return None
+    repository = fields["repository"]
+    if not (isinstance(repository, str) and valid_repository(repository)):
+        raise PublishError(MALFORMED)
+    return repository
 
 
 def ask(prompt: str) -> str:
@@ -174,20 +214,42 @@ class Publisher:
         finally:
             response["Body"].close()
 
-    def resolve_license(self, requested: str | None, interactive: bool = False) -> tuple[str, bool]:
-        """The license in effect and whether the target already declares it."""
-        key = self.target.key("license.json")
+    def read_store(self) -> tuple[dict[str, Json], str | None, str | None]:
+        """The target's store.json fields, and the license and repository among them."""
+        key = self.target.key("store.json")
         body = self.get(key)
         if body is None:
+            return {}, None, None
+        try:
+            return parse_store(body), parse_license(body), parse_repository(body)
+        except PublishError as error:
+            raise PublishError(f"s3://{self.target.bucket}/{key}: {error}") from None
+
+    def resolve(self, license: str | None, repository: str | None, interactive: bool = False) -> tuple[str, str]:
+        """The license and repository in effect; the repository first, because it never prompts."""
+        _, declared_license, declared_repository = self.read_store()
+        in_effect, _ = self.repository_in_effect(declared_repository, repository)
+        return self.license_in_effect(declared_license, license, interactive)[0], in_effect
+
+    def repository_in_effect(self, declared: str | None, requested: str | None) -> tuple[str, bool]:
+        key = self.target.key("store.json")
+        if declared is None:
+            if requested is None:
+                raise PublishError("target declares no repository; pass --repository github:OWNER/REPO")
+            return requested, False
+        if requested is not None and requested != declared:
+            raise PublishError(f"s3://{self.target.bucket}/{key} declares {declared}, not {requested}; "
+                               f"pass --repository {declared} or edit store.json")
+        return declared, True
+
+    def license_in_effect(self, declared: str | None, requested: str | None, interactive: bool) -> tuple[str, bool]:
+        key = self.target.key("store.json")
+        if declared is None:
             if requested is not None:
                 return requested, False
             if interactive:
                 return prompt_license(f"s3://{self.target.bucket}/{self.target.prefix}"), False
             raise PublishError("target declares no license; pass --license SPDX")
-        try:
-            declared = parse_license(body)
-        except PublishError as error:
-            raise PublishError(f"s3://{self.target.bucket}/{key}: {error}") from None
         if requested == NONE:
             print(f"publish: WARNING: s3://{self.target.bucket}/{key} declares {declared}; publishing under it",
                   file=sys.stderr)
@@ -196,26 +258,44 @@ class Publisher:
                                f"pass --license {declared} or choose a new prefix")
         return declared, True
 
-    def declare_license(self, requested: str | None, *, interactive: bool = False, preview: bool = False,
-                        log: Callable[[str], None] = print) -> str:
-        """Write the prefix's license declaration once; an existing one is never replaced. NONE writes none."""
-        spdx, declared = self.resolve_license(requested, interactive)
-        if not declared and spdx != NONE:
-            key, body = self.target.key("license.json"), license_body(spdx)
+    def declare(self, license: str | None, repository: str | None, *, interactive: bool = False,
+                preview: bool = False, log: Callable[[str], None] = print) -> tuple[str, str]:
+        """Declare the prefix's license and repository in store.json; neither is changed once declared.
+
+        NONE declares no license. Other fields of an existing store.json are kept.
+        """
+        fields, declared_license, declared_repository = self.read_store()
+        in_effect, repository_declared = self.repository_in_effect(declared_repository, repository)
+        spdx, license_declared = self.license_in_effect(declared_license, license, interactive)
+        added: dict[str, Json] = {}
+        if not license_declared and spdx != NONE:
+            added["license"] = spdx
+        if not repository_declared:
+            added["repository"] = in_effect
+        if added:
+            key, body = self.target.key("store.json"), store_body({**fields, **added})
             log(f"{'PLAN' if preview else 'PUT'} s3://{self.target.bucket}/{key} {len(body)} bytes")
             if not preview:
                 self.s3.put_object(Bucket=self.target.bucket, Key=key, Body=body,
                                    ContentType="application/json")
         log(f"LICENSE s3://{self.target.bucket}/{self.target.prefix} {'undeclared' if spdx == NONE else spdx}")
-        return spdx
+        log(f"REPOSITORY s3://{self.target.bucket}/{self.target.prefix} {in_effect}")
+        return spdx, in_effect
 
     def upload_run(self, directory: Path, *, manifest: Path | None = None, preview: bool = False,
                    log: Callable[[str], None] = print) -> None:
         card: dict[str, Any] = json.loads((directory / "run.json").read_bytes())
         if card["lifecycle"]["state"] not in {"completed", "failed", "interrupted"}:
             raise PublishError("run is not terminal")
-        if not card.get("provenance", {}).get("fetch_ref"):
-            raise PublishError("run has no provenance.fetch_ref (pinned clean revision required)")
+        pinned = True  # verify_run reports an unreadable stream.
+        try:
+            with (directory / "events.jsonl").open(encoding="utf-8") as stream:
+                start: dict[str, Any] = migrate_record(json.loads(stream.readline()))["event"]
+            pinned = start["type"] != "run.start" or bool(start.get("rev"))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+        if not pinned:
+            raise PublishError("run has no rev (pinned clean revision required)")
         audit = verify_run(directory, manifest=manifest)
         if audit.model_mismatches:
             raise PublishError("verify failed: served model mismatch")
@@ -258,20 +338,25 @@ def publish_cli(argv: list[str]) -> int:
     parser.add_argument("--license", metavar="SPDX",
                         help="license declared once for the prefix, or NONE to declare none "
                              "(default: the declared one; prompted on a terminal)")
+    parser.add_argument("--repository", metavar="REF",
+                        help="repository the runs' commits belong to, declared once for the prefix, "
+                             "such as github:OWNER/REPO (default: the declared one)")
     parser.add_argument("--data-dir")
     parser.add_argument("--dry-run", action="store_true", help="verify and print exact object keys and sizes; write nothing")
     args = parser.parse_args(argv)
     if args.profile is not None and "=" in args.profile:
         parser.error("AWS --profile NAME cannot contain =; use --credential SET=NAME for credentials")
-    if args.license is not None:
-        try:
+    try:
+        if args.license is not None:
             args.license = check_spdx(args.license)
-        except PublishError as error:
-            parser.error(str(error))
+        if args.repository is not None:
+            check_repository(args.repository)
+    except PublishError as error:
+        parser.error(str(error))
     try:
         publisher = Publisher(args.to, args.profile)
         paths = select_runs(resolve_data_dir(args.data_dir), args.stems, args.experiment)
-        publisher.declare_license(args.license, interactive=sys.stdin.isatty(), preview=args.dry_run)
+        publisher.declare(args.license, args.repository, interactive=sys.stdin.isatty(), preview=args.dry_run)
     except Exception as error:
         print(f"publish: FAIL: {failure(error)}", file=sys.stderr)
         return 1
@@ -285,15 +370,16 @@ def publish_cli(argv: list[str]) -> int:
     return int(failed)
 
 
-def resolve_license(to: str, requested: str | None, *, profile: str | None = None,
-                    interactive: bool = False) -> str:
-    """The license publish_run will declare, resolved before the run starts."""
-    return Publisher(to, profile).resolve_license(requested, interactive)[0]
+def resolve_store(to: str, license: str | None, repository: str | None, *, profile: str | None = None,
+                  interactive: bool = False) -> tuple[str, str]:
+    """The license and repository publish_run will declare, resolved before the run starts."""
+    return Publisher(to, profile).resolve(license, repository, interactive)
 
 
 def publish_run(directory: Path, to: str, *, profile: str | None = None, license: str | None = None,
-                manifest: Path | None = None, log: Callable[[str], None] = print) -> None:
+                repository: str | None = None, manifest: Path | None = None,
+                log: Callable[[str], None] = print) -> None:
     """Publish the verified run from one completed invocation."""
     publisher = Publisher(to, profile)
-    publisher.declare_license(license, log=log)
+    publisher.declare(license, repository, log=log)
     publisher.upload_run(directory, manifest=manifest, log=log)

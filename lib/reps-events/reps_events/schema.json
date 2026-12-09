@@ -2120,7 +2120,7 @@
           "title": "Source",
           "type": "string"
         },
-        "fetch_ref": {
+        "rev": {
           "anyOf": [
             {
               "type": "string"
@@ -2130,7 +2130,7 @@
             }
           ],
           "default": null,
-          "title": "Fetch Ref"
+          "title": "Rev"
         },
         "tree_hash": {
           "anyOf": [

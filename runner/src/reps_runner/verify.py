@@ -251,12 +251,19 @@ def verify_run(run_dir: Path, *, manifest: Path | None = None, catalog: Path | N
     if card != expected:
         original_projection = CardProjection()
         legacy = False
+        written_start: dict[str, Any] | None = None
         with (run_dir / "events.jsonl").open(encoding="utf-8") as stream:
             for line in stream:
                 written = json.loads(line)
                 legacy |= written["v"] < VOCABULARY_VERSION
+                if written_start is None:
+                    written_start = written
                 original_projection.observe(written)
-        if legacy and json.dumps(card, sort_keys=True) == json.dumps(original_projection.snapshot(), sort_keys=True):
+        original = original_projection.snapshot()
+        # A card written before v2 copied fetch_ref from run.start.
+        if written_start is not None and written_start["v"] < 2 and "fetch_ref" in written_start["event"]:
+            original["provenance"]["fetch_ref"] = written_start["event"]["fetch_ref"]
+        if legacy and json.dumps(card, sort_keys=True) == json.dumps(original, sort_keys=True):
             card = expected
     if not isinstance(card, dict) or set(card) != set(expected):
         raise VerificationError("run.json sections differ from the stream projection")

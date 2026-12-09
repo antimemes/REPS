@@ -11,7 +11,9 @@ import pytest
 
 from reps_runner import cli, credentials
 from reps_runner.verify import VerificationError, verify_run
-from reps_events import LLMCall, ModelCall, ModelOutput, ChatCompletionChoice, ChatMessageAssistant, read_events
+from reps_events import (
+    VOCABULARY_VERSION, LLMCall, ModelCall, ModelOutput, ChatCompletionChoice, ChatMessageAssistant, read_events,
+)
 from reps_runner.card import CardProjection, derive_card
 from test_protocol import MANIFEST, run_fixture
 
@@ -179,6 +181,33 @@ def test_pre_hardware_stream_and_card_remain_verifiable(saved):
     assert digest_files(directory) == before
 
 
+@pytest.mark.parametrize("old_card", [True, False])
+def test_version_1_fetch_reference_card_remains_verifiable(saved, monkeypatch, old_card):
+    directory, manifest = saved
+    ref = "github:owner/repo/" + "a" * 40
+
+    def to_version_1(rows):
+        for row in rows:
+            row["v"] = 1
+        rows[0]["event"]["fetch_ref"] = ref
+    rewrite_stream(directory, to_version_1)
+    upgraded = derive_card(read_events(directory))
+    assert upgraded["provenance"]["rev"] == "a" * 40 and "fetch_ref" not in upgraded["provenance"]
+    written = json.loads(json.dumps(upgraded))
+    del written["provenance"]["rev"]
+    written["provenance"]["fetch_ref"] = ref
+    (directory / "run.json").write_text(json.dumps(written if old_card else upgraded))
+    # A retained version 1 build validates the written lines; this build has no fetch_ref.
+    monkeypatch.setattr("reps_runner.verify._validate_union", lambda *args: None)
+    before = digest_files(directory)
+    verify_run(directory, manifest=manifest)
+    assert digest_files(directory) == before
+    written["provenance"]["fetch_ref"] = "github:owner/repo/" + "b" * 40
+    (directory / "run.json").write_text(json.dumps(written))
+    with pytest.raises(VerificationError, match="run.json.provenance differs from the stream projection"):
+        verify_run(directory, manifest=manifest)
+
+
 @pytest.mark.parametrize("relative", [False, True])
 def test_public_command_checks_all_three_and_preserves_every_file(saved, monkeypatch, capsys, relative):
     directory, manifest = saved
@@ -329,7 +358,8 @@ def test_legacy_empty_responses_fail_without_changing_records(saved, monkeypatch
     assert digest_files(directory) == before
 
 
-@pytest.mark.parametrize("version,count,placeholder", [(0, 1, False), (1, 1, False), (1, 2, False), (1, 1, True)])
+@pytest.mark.parametrize("version,count,placeholder", [
+    (0, 1, False), (VOCABULARY_VERSION, 1, False), (VOCABULARY_VERSION, 2, False), (VOCABULARY_VERSION, 1, True)])
 def test_failed_model_observations_fail_with_count_and_first_message(saved, monkeypatch, capsys, version, count, placeholder):
     directory, manifest = saved
     choices = [ChatCompletionChoice(message=ChatMessageAssistant(content=""))] if placeholder else []
@@ -419,7 +449,7 @@ Payload = Annotated[Union[tuple(model for tag, model in EVENT_MODELS.items()
         verify_run(directory, manifest=manifest, environment={})
 
 
-@pytest.mark.parametrize("version", [0, None, 2])
+@pytest.mark.parametrize("version", [0, None, VOCABULARY_VERSION + 1])
 def test_verify_does_not_compare_written_v_with_manifest(saved, version):
     directory, manifest = saved
     declaration = json.loads(manifest.read_text())
@@ -434,8 +464,9 @@ def test_verify_does_not_compare_written_v_with_manifest(saved, version):
 
 
 @pytest.mark.parametrize("version,stops,allowed,mismatch", [
-    (1, ["content_filter"], True, False), (1, ["content_filter", "content_filter"], True, False),
-    (1, ["content_filter", "stop"], False, True), (1, ["stop"], False, True),
+    (VOCABULARY_VERSION, ["content_filter"], True, False),
+    (VOCABULARY_VERSION, ["content_filter", "content_filter"], True, False),
+    (VOCABULARY_VERSION, ["content_filter", "stop"], False, True), (VOCABULARY_VERSION, ["stop"], False, True),
     (0, ["content_filter"], True, False),
 ])
 def test_unnamed_model_exception_requires_only_filtered_choices(saved, version, stops, allowed, mismatch):
@@ -473,7 +504,7 @@ def test_custom_payload_is_checked_against_experiment_union(saved):
     (lambda rows: rows[1].update(seq=99), "non-contiguous"),
     (lambda rows: rows[1].update(experiment="another"), "identity differs"),
     (lambda rows: rows[1].update(schema=9), "identity differs"),
-    (lambda rows: rows[1].update(v=2), "vocabulary migration failed at events.jsonl:2"),
+    (lambda rows: rows[1].update(v=VOCABULARY_VERSION + 1), "vocabulary migration failed at events.jsonl:2"),
     (lambda rows: rows[1].pop("v"), "vocabulary migration failed at events.jsonl:2"),
     (lambda rows: rows[1].update(v="do-not-echo-this-value"), "vocabulary migration failed at events.jsonl:2"),
 ])

@@ -8,9 +8,8 @@
 #
 # Provenance: git stamps the commit hash into .git-revision when generating an
 # archive (export-subst — GitHub tarballs included). Thus tarball builds know their
-# rev and runs record a real fetchable ref. In a checkout the placeholder stays
-# unexpanded and runs omit fetch_ref — a working tree has no pinned clean rev. The
-# `repsRev` argument overrides the stamp (the fetchGit flow states its rev).
+# rev and runs record it. In a checkout the placeholder stays
+# unexpanded and runs omit rev — a working tree has no pinned clean rev.
 let
   lockedSources = import ./pkgs/locked-sources.nix { };
   stampRev =
@@ -23,14 +22,14 @@ in
 , pyproject-nix ? lockedSources.pyproject-nix
 , pyproject-build-systems ? lockedSources.pyproject-build-systems
 , pkgs ? import nixpkgs { inherit system; }
-, repsRev ? null
 }:
 let
   inherit (pkgs) lib;
-  repsPkgs = import ./pkgs/top-level {
+  topLevel = import ./pkgs/top-level {
     inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
-    rev = if repsRev != null then repsRev else stampRev;
+    rev = stampRev;
   };
+  repsPkgs = topLevel.mkRegistry ./experiments // { inherit (topLevel) reps reps-runner; };
 
   runnables =
     { inherit (repsPkgs) reps-runner; }

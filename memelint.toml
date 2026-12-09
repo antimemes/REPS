@@ -35,7 +35,7 @@ words = [
   "envelope",          # the record wrapper around an event payload (type, run id, sequence, time); the Envelope model
   "experiment",        # a packaged replication in experiments/; the unit a manifest describes and a run executes
   "family",            # a group of experiment variants made from one code package (impossiblebench, inspect_evals)
-  "fetch",             # retrieve a pinned source or object through the network (Nix/git sense; fetch_ref)
+  "fetch",             # retrieve a pinned source or object through the network (Nix/git sense)
   "fingerprint",       # the hash of an experiment's declared source paths; part of the condition id
   "headless",          # running with no terminal (non-interactive stdin); the runner does not prompt
   "heartbeat",         # the runner's periodic rewrite of run.json that shows a run is live
@@ -62,7 +62,7 @@ words = [
   "poll",              # repeatedly request a resource to check for change (preview shell, Vast API)
   "preview",           # `reps-runner preview`, the local read-only run viewer
   "projection",        # a derived read-time view of the event stream (card, index); not a rewrite
-  "provenance",        # a run's recorded origin: source, fetch_ref, tree_hash, runtime
+  "provenance",        # a run's recorded origin: source, rev, tree_hash, runtime
   "provisioning",      # the run lifecycle state before running; Inspect pulls or builds its sandbox images here
   "publish",           # upload a verified run to the run store (`reps-runner publish`)
   "receiver",          # the reference event-socket receiver (reps_testing) used by tests

@@ -76,7 +76,7 @@ def test_current_records_are_never_reinterpreted():
     assert parse_record(json.dumps(record)) == Envelope.model_validate(record)
 
 
-@pytest.mark.parametrize("version", [2, 100])
+@pytest.mark.parametrize("version", [VOCABULARY_VERSION + 1, 100])
 def test_future_vocabulary_is_not_relabelled_as_current(version):
     record = {**legacy_record(), "v": version}
     before = deepcopy(record)
@@ -189,3 +189,52 @@ def test_non_prefixed_legacy_errors_remain_unchanged(error):
     assert migrate_record(record)["event"] == before
     assert parse_record(json.dumps(record)).event.error == error
     assert record["v"] == VOCABULARY_VERSION
+
+
+def start_record(version, **fields):
+    return {
+        "v": version, "ts": "2026-09-25T04:19:48Z", "run": "20260925t041948z-7564cf814db9",
+        "experiment": "govsim", "schema": 0, "seq": 0,
+        "event": {
+            "type": "run.start", "condition": "cid", "source": "content:sha256:test", "params": {}, "seed": 1,
+            "runtime": {"platform": "linux-x86_64", "runner_python_version": "3.13.14"},
+            "result_definitions": [], **fields,
+        },
+    }
+
+
+@pytest.mark.parametrize("version", [0, 1])
+@pytest.mark.parametrize("ref,rev", [
+    ("github:antimemes/REPS/" + "a" * 40, "a" * 40),
+    ("github:owner/repo/" + "b" * 40 + "?dir=packaging", "b" * 40),
+    ("github:owner/repo/" + "c" * 64, "c" * 64),
+])
+def test_a_fetch_reference_keeps_only_its_commit(tmp_path, version, ref, rev):
+    written = start_record(version, fetch_ref=ref)
+    wire = json.dumps(written)
+    path = tmp_path / "events.jsonl"
+    path.write_text(wire + "\n")
+    with pytest.raises(ValidationError):
+        Envelope.model_validate(written)
+    event = next(read_events(path)).event
+    assert event.rev == rev
+    assert "fetch_ref" not in event.model_dump()
+    assert path.read_text() == wire + "\n"
+
+
+@pytest.mark.parametrize("fields", [{}, {"fetch_ref": None}])
+def test_a_start_without_a_fetch_reference_has_no_revision(fields):
+    assert parse_record(json.dumps(start_record(1, **fields))).event.rev is None
+
+
+@pytest.mark.parametrize("ref", ["github:owner/repo/abc", "github:owner/repo", "a" * 40, "dirty:unknown", 7])
+def test_a_fetch_reference_without_a_commit_is_a_migration_error(ref):
+    with pytest.raises(MigrationError, match="fetch_ref does not end in a commit"):
+        migrate_record(start_record(1, fetch_ref=ref))
+
+
+def test_a_current_start_is_not_migrated():
+    with pytest.raises(ValidationError):
+        parse_record(json.dumps(start_record(VOCABULARY_VERSION, fetch_ref="github:owner/repo/" + "a" * 40)))
+    assert parse_record(json.dumps(start_record(VOCABULARY_VERSION, rev="a" * 40))).event.rev == "a" * 40
+
