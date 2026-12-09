@@ -6,15 +6,27 @@
 #   nix-build https://github.com/antimemes/REPS/archive/main.tar.gz \
 #     -A experiment-inspect-hello
 #
-# Provenance: git stamps the commit hash into .git-revision when generating an
-# archive (export-subst — GitHub tarballs included). Thus tarball builds know their
-# rev and runs record it. In a checkout the placeholder stays
-# unexpanded and runs omit rev — a working tree has no pinned clean rev.
+# Provenance, in a checkout: the build reads the tree from git, as the flake door does.
+# A clean tree is built from its commit, which runs record as rev. Changes to tracked
+# files are built without a rev. Untracked files are not part of the build.
+#
+# Provenance, in an archive: there is no .git. Git stamps the commit hash into
+# .git-revision when generating an archive (export-subst — GitHub tarballs included),
+# and runs record that.
 let
-  lockedSources = import ./pkgs/locked-sources.nix { };
+  checkout =
+    if builtins.pathExists ./.git then builtins.fetchGit { url = ./.; shallow = true; } else null;
+  # The fetched tree as a path value, as ./. is through the flake door. Each use copies
+  # what it reads into the store, thus no dependency is lost with the string context.
+  root = if checkout == null then ./. else /. + builtins.unsafeDiscardStringContext checkout.outPath;
+  lockedSources = import (root + "/pkgs/locked-sources.nix") { };
   stampRev =
-    let m = builtins.match "([0-9a-f]{40})[[:space:]]*" (builtins.readFile ./.git-revision);
+    let m = builtins.match "([0-9a-f]{40})[[:space:]]*" (builtins.readFile (root + "/.git-revision"));
     in if m == null then null else builtins.head m;
+  rev =
+    if checkout == null then stampRev
+    else if checkout.rev == "0000000000000000000000000000000000000000" then null
+    else checkout.rev;
 in
 { system ? builtins.currentSystem
 , nixpkgs ? lockedSources.nixpkgs
@@ -25,11 +37,11 @@ in
 }:
 let
   inherit (pkgs) lib;
-  topLevel = import ./pkgs/top-level {
-    inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
-    rev = stampRev;
+  topLevel = import (root + "/pkgs/top-level") {
+    inherit pkgs uv2nix pyproject-nix pyproject-build-systems rev;
+    narHash = if checkout == null then null else checkout.narHash;
   };
-  repsPkgs = topLevel.mkRegistry ./experiments // { inherit (topLevel) reps reps-runner; };
+  repsPkgs = topLevel.mkRegistry (root + "/experiments") // { inherit (topLevel) reps reps-runner; };
 
   runnables =
     { inherit (repsPkgs) reps-runner; }
