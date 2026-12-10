@@ -100,6 +100,21 @@ with tempfile.TemporaryDirectory(prefix="reps-external-") as directory:
             assert len(conditions) == 1, f"{example}: {name}: the doors give different conditions: {conditions}"
             print(f"{example}: {name}: both doors build the same derivation and record commit {revision[:12]}", flush=True)
 
+    # A change to a tracked file leaves no commit to record: the run is refused, or runs
+    # with no rev when the author allows it.
+    lab = root / "one-experiment"
+    with (lab / "package.nix").open("a") as file:
+        file.write("# Dirty tree probe.\n")
+    launcher = output("nix-build", "--no-out-link", "-A", "exec.example-count", cwd=lab)
+    arguments = ["--set", "count=4", "--seed", "1", "--non-interactive", "--data-dir", str(root / "data" / "dirty")]
+    refused = subprocess.run([launcher, *arguments], cwd=lab, text=True, capture_output=True)
+    assert refused.returncode == 2 and "--allow-dirty-tree" in refused.stderr, refused.stderr
+    assert not (root / "data" / "dirty").exists(), "a refused run wrote files"
+    subprocess.check_call([launcher, *arguments, "--allow-dirty-tree"], cwd=lab)
+    _, run = card(root / "data" / "dirty")
+    assert run["lifecycle"]["state"] == "completed" and "rev" not in run["provenance"], run["provenance"]
+    print("dirty tree: refused, and runs with no rev under --allow-dirty-tree", flush=True)
+
     # A REPS whose reps-events is not the code the example locks stops the Python build.
     with (reps / "lib/reps-events/reps_events/emit.py").open("a") as file:
         file.write("\n# Library check probe.\n")

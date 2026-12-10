@@ -235,11 +235,13 @@ nix run .#example-count -- --describe
 nix run .#example-count -- --set count=3 --dry-run
 ```
 
-Then execute the keyless example through its generated named app:
+Then execute the keyless example through its generated named app. The new files are staged but not committed, thus the build has no commit and the runner refuses the run without `--allow-dirty-tree`:
 
 ```sh,repo-local
-nix run .#example-count -- --set count=3
+nix run .#example-count -- --set count=3 --allow-dirty-tree
 ```
+
+Such a run records no `rev`. Commit before the runs you keep.
 
 Inspect `run.json` and `events.jsonl` in the printed run directory and verify that the input and result are both `3`. The [terminal reading example](../reference/local.md#how-do-i-read-the-files-without-a-browser) shows how.
 

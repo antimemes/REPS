@@ -64,11 +64,13 @@ In the root, declare the identity sources of the experiment by name, as `one-exp
 
 ## How do I run an experiment?
 
-Make the lock, then run an experiment by its name. Git must know the files: stage a new file with `git add` before you build.
+Make the lock, commit, then run an experiment by its name. Git must know the files: stage a new file with `git add` before you build.
 
 ```sh
 git add -A
 nix flake lock
+git add flake.lock
+git commit -m "Add example experiments"
 nix run .#example-count -- --set count=4
 ```
 
@@ -91,6 +93,8 @@ A run records the commit of your repository as `rev`, not a commit of REPS. Your
 | Files that git does not know | The commit. The files are not built. |
 
 A run started with `--override-input` records no `rev`, because the commit does not then identify what was built.
+
+The runner refuses a run that has no `rev`. Commit first, or pass `--allow-dirty-tree` for a run you do not keep.
 
 A run must have a `rev` to be published. When you publish, give `--repository` the address of your repository; see [publishing](../running/publishing.md).
 

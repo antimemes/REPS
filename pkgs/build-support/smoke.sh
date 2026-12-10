@@ -1,6 +1,7 @@
 export HOME="$TMPDIR" REPS_DATA_DIR="$TMPDIR/data"
 runHook preCheck
-eval "\"\$launcher\" --non-interactive $sets"
+# A check of a tree with changes has no commit; a smoke run is not kept.
+eval "\"\$launcher\" --non-interactive --allow-dirty-tree $sets"
 shopt -s nullglob
 cards=("$REPS_DATA_DIR"/runs/*/*/run.json)
 test "${#cards[@]}" -eq 1
