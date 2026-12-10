@@ -93,6 +93,8 @@ let
     ../../lib/reps-experiment/reps_experiment
     ../../lib/reps-providers/reps_providers
   ];
+  # The Python packages in lib/.
+  repsLibraries = [ "reps-events" "reps-experiment" "reps-inspect" "reps-providers" "reps-testing" ];
 in
 {
   # exported for the other source-import sites (web dist, the runner workspace) —
@@ -162,11 +164,24 @@ in
               src = cleanImport "${old.pname}-src" old.src;
             }))
           (projectOverlay final prev);
+      # A repository other than REPS takes the REPS libraries from git. A lock does not
+      # record the build system of a git source; the REPS libraries all use hatchling.
+      lockedPackages = (builtins.fromTOML (builtins.readFile (workspaceRoot + "/uv.lock"))).package;
+      gitRepsLibraries = builtins.filter
+        (package: builtins.elem package.name repsLibraries && package.source ? git)
+        lockedPackages;
+      gitRepsLibraryOverlay = final: prev:
+        lib.genAttrs (map (package: package.name) gitRepsLibraries) (name:
+          prev.${name}.overrideAttrs (old: {
+            nativeBuildInputs = (old.nativeBuildInputs or [ ])
+              ++ final.resolveBuildSystem { hatchling = [ ]; };
+          }));
       pythonSet =
         (pkgs.callPackage pyproject-nix.build.packages { inherit python; }).overrideScope
           (lib.composeManyExtensions [
             pyproject-build-systems.overlays.default
             filteredProjectOverlay
+            gitRepsLibraryOverlay
             overrides
           ]);
     in
