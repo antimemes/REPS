@@ -15,8 +15,8 @@
 # (runner/).
 #
 # `rev` and `narHash` describe the tree of the repository whose experiments are called
-# (null = unknown).
-{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null }:
+# (null = unknown). `repsRev` is the commit of this REPS (null = unknown).
+{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null, repsRev ? null }:
 
 let
   inherit (pkgs) lib;
@@ -31,7 +31,7 @@ let
 
     # build support — the `reps` attrset experiment declarations take as an argument.
     reps = final.callPackage ../build-support {
-      inherit rev narHash;
+      inherit rev narHash repsRev;
     };
 
     # REPS's tools; the reps- prefix keeps them out of the registry's bare namespace.

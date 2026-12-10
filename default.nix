@@ -41,7 +41,7 @@ let
         else checkout.rev;
       narHash = if checkout == null then null else checkout.narHash;
     };
-  inherit (resolve ./.) root;
+  inherit (resolve ./.) root rev;
   lockedSources = import (root + "/pkgs/locked-sources.nix") { };
 in
 { system ? builtins.currentSystem
@@ -55,6 +55,7 @@ let
   topLevelFor = repo: import (root + "/pkgs/top-level") {
     inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
     inherit (repo) rev narHash;
+    repsRev = rev;
   };
   # `root` is the repository's root directory; for the other arguments see
   # mkRegistryFromTree in pkgs/top-level.

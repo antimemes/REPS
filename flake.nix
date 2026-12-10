@@ -21,7 +21,7 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
         f (import nixpkgs { inherit system; }));
-      topLevelFor = repo: pkgs: import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = repo.rev or null; narHash = repo.narHash or null; };
+      topLevelFor = repo: pkgs: import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = repo.rev or null; narHash = repo.narHash or null; repsRev = self.rev or null; };
       # `self` is the calling flake; for the other arguments see mkRegistryFromTree in
       # pkgs/top-level.
       mkRegistry = { self, system, ... }@args:
