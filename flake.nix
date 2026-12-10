@@ -21,11 +21,23 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
         f (import nixpkgs { inherit system; }));
-      topLevelFor = pkgs: import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
+      topLevelFor = repo: pkgs: import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = repo.rev or null; narHash = repo.narHash or null; };
+      # `self` is the calling flake; `experiments` is the path, relative to its root, of
+      # its directory of experiment directories.
+      mkRegistry = { self, system, experiments }:
+        (topLevelFor self (import nixpkgs { inherit system; })).mkRegistry
+          (/. + builtins.unsafeDiscardStringContext self.outPath + "/${experiments}");
       # REPS's own registry: the experiments in ./experiments, with the tools they use.
-      registryFor = pkgs: (topLevelFor pkgs).mkRegistry ./experiments;
+      registryFor = pkgs: mkRegistry { inherit self; inherit (pkgs.stdenv.hostPlatform) system; experiments = "experiments"; };
     in
     {
+      # A flake with experiments of its own takes REPS as an input and calls mkRegistry
+      # on itself:
+      #
+      #   registry = reps.lib.mkRegistry { inherit self system; experiments = "experiments"; };
+      #   apps.${system} = registry.apps; packages.${system} = registry.packages;
+      lib = { inherit mkRegistry; };
+
       # `nix run .#reps-runner -- credentials …` to manage local model credentials
       # (endpoints + keys), which the runner injects into experiments, thus they do not
       # land in params or on the command line.
@@ -52,7 +64,7 @@
         {
           inherit (registry.packages) manifests reps-runner;
           identity-lock = pkgs.runCommand "identity-lock" { } ''
-            echo ${nixpkgs.lib.escapeShellArg (builtins.toJSON (topLevelFor pkgs).reps.tests.identity-lock)} > $out
+            echo ${nixpkgs.lib.escapeShellArg (builtins.toJSON (topLevelFor self pkgs).reps.tests.identity-lock)} > $out
           '';
         } // experimentChecks);
 

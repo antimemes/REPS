@@ -13,20 +13,36 @@
 # Provenance, in an archive: there is no .git. Git stamps the commit hash into
 # .git-revision when generating an archive (export-subst — GitHub tarballs included),
 # and runs record that.
+#
+# A repository with experiments of its own imports this file, pinned, and calls
+# mkRegistry on itself:
+#
+#   (import reps { }).mkRegistry { root = ./.; experiments = "experiments"; }
 let
-  checkout =
-    if builtins.pathExists ./.git then builtins.fetchGit { url = ./.; shallow = true; } else null;
-  # The fetched tree as a path value, as ./. is through the flake door. Each use copies
-  # what it reads into the store, thus no dependency is lost with the string context.
-  root = if checkout == null then ./. else /. + builtins.unsafeDiscardStringContext checkout.outPath;
+  # The tree and the provenance of the repository at `directory`.
+  resolve = directory:
+    let
+      checkout =
+        if builtins.pathExists (directory + "/.git")
+        then builtins.fetchGit { url = directory; shallow = true; }
+        else null;
+      stamp = directory + "/.git-revision";
+      stampRev =
+        let m = builtins.match "([0-9a-f]{40})[[:space:]]*" (builtins.readFile stamp);
+        in if builtins.pathExists stamp && m != null then builtins.head m else null;
+    in
+    {
+      # The fetched tree as a path value, as ./. is through the flake door. Each use copies
+      # what it reads into the store, thus no dependency is lost with the string context.
+      root = if checkout == null then directory else /. + builtins.unsafeDiscardStringContext checkout.outPath;
+      rev =
+        if checkout == null then stampRev
+        else if checkout.rev == "0000000000000000000000000000000000000000" then null
+        else checkout.rev;
+      narHash = if checkout == null then null else checkout.narHash;
+    };
+  inherit (resolve ./.) root;
   lockedSources = import (root + "/pkgs/locked-sources.nix") { };
-  stampRev =
-    let m = builtins.match "([0-9a-f]{40})[[:space:]]*" (builtins.readFile (root + "/.git-revision"));
-    in if m == null then null else builtins.head m;
-  rev =
-    if checkout == null then stampRev
-    else if checkout.rev == "0000000000000000000000000000000000000000" then null
-    else checkout.rev;
 in
 { system ? builtins.currentSystem
 , nixpkgs ? lockedSources.nixpkgs
@@ -36,10 +52,15 @@ in
 , pkgs ? import nixpkgs { inherit system; }
 }:
 let
-  topLevel = import (root + "/pkgs/top-level") {
-    inherit pkgs uv2nix pyproject-nix pyproject-build-systems rev;
-    narHash = if checkout == null then null else checkout.narHash;
+  topLevelFor = repo: import (root + "/pkgs/top-level") {
+    inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
+    inherit (repo) rev narHash;
   };
-  registry = topLevel.mkRegistry (root + "/experiments");
+  # `root` is the repository's root directory; `experiments` is the path, relative to
+  # it, of its directory of experiment directories.
+  mkRegistry = { root, experiments }:
+    let repo = resolve root;
+    in (topLevelFor repo).mkRegistry (repo.root + "/${experiments}");
+  registry = mkRegistry { root = ./.; experiments = "experiments"; };
 in
-registry.packages // { inherit pkgs; inherit (registry) exec; }
+registry.packages // { inherit pkgs mkRegistry; inherit (registry) exec; }
