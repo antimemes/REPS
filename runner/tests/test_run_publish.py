@@ -91,7 +91,7 @@ def test_failed_verification_skips_publishing_without_changing_exit(launch, buck
 def test_unpinned_completion_stays_local_without_changing_exit(launch, bucket, monkeypatch, capsys):
     home, invoke, _ = launch
     monkeypatch.delenv("REPS_REV")
-    assert invoke() == 0
+    assert invoke("--allow-dirty-tree") == 0
     assert objects(bucket) == {"completion/store.json": LICENSE}
     assert "publish failed: run has no rev (pinned clean revision required)" in capsys.readouterr().err
     [path] = home.glob("runs/*/*/run.json")

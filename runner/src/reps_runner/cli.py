@@ -91,6 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print recorded events as JSON lines to stdout")
     p.add_argument("--non-interactive", action="store_true",
                    help="never prompt for input; fail if required credentials cannot be resolved")
+    p.add_argument("--allow-dirty-tree", action="store_true",
+                   help="run when the build has no commit, such as a tree with changes to tracked files; "
+                        "the run records no rev and cannot be published")
     p.add_argument("--dry-run", action="store_true",
                    help="print the resolved condition + hash, execute nothing")
     p.add_argument("--describe", action="store_true",
@@ -227,6 +230,13 @@ def main() -> int:
         print(f"condition {abbrev(cond['cid'])}  ({cond['cid']})")
         print(json.dumps(cond["params"], indent=2, sort_keys=True))
         return 0
+
+    if rev is None and not args.allow_dirty_tree:
+        _log("error: this build has no commit, thus the run cannot record what was built. "
+             "The usual cause is a change to a tracked file that is not committed.")
+        _log("commit the changes and build again, or pass --allow-dirty-tree to run with no rev "
+             "(such a run cannot be published)")
+        return 2
 
     try:
         check_vocabulary_version(manifest)

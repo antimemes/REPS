@@ -26,6 +26,7 @@ Pass these options to the named experiment app:
 | `--data-dir DIR` | Write runs to this data directory, overriding `REPS_DATA_DIR`. |
 | `--json` | Print each recorded event, including its run metadata, to stdout as one JSON line as it happens. Events are also saved normally; diagnostics go to stderr. |
 | `--non-interactive` | Never prompt for input. Fail if required credentials, profile selections or the `--publish` license cannot be resolved automatically. Non-terminal stdin also disables prompts. |
+| `--allow-dirty-tree` | Run when the build has no commit. Without this option such a run is refused before it starts. The usual cause is a change to a tracked file that is not committed. The run records no `rev` and cannot be published; the option itself is not recorded. |
 | `--dry-run` | Print resolved inputs, condition ID and run seed; do not execute or resolve credentials. Checks parameter names and types; list-length bounds are checked when executing. |
 | `--describe` | Print the experiment manifest as JSON and exit without requiring parameter bindings. |
 | `-h`, `--help` | Print usage. |

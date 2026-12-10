@@ -151,7 +151,7 @@ print(json.dumps({"params": json.load(sys.stdin), "seed": int(os.environ["REPS_S
         output = tmp_path / ("dirty-run" if dirty else "clean-run")
         command("nix", "run", "--impure", "--no-write-lock-file", ".", "--",
                 "--data-dir", str(output), "--seed", "37",
-                "--set", "model=openai/fixture", env=env)
+                "--set", "model=openai/fixture", *(["--allow-dirty-tree"] if dirty else []), env=env)
         run_file, = output.glob("runs/*/*/run.json")
         records = list(read_events(run_file.parent))
         start = records[0].event

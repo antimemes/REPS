@@ -21,51 +21,31 @@
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
         f (import nixpkgs { inherit system; }));
+      topLevelFor = repo: pkgs: import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = repo.rev or null; narHash = repo.narHash or null; repsRev = self.rev or null; };
+      # `self` is the calling flake; for the other arguments see mkRegistryFromTree in
+      # pkgs/top-level.
+      mkRegistry = { self, system, ... }@args:
+        (topLevelFor self (import nixpkgs { inherit system; })).mkRegistryFromTree
+          (removeAttrs args [ "self" "system" ] // { tree = /. + builtins.unsafeDiscardStringContext self.outPath; });
       # REPS's own registry: the experiments in ./experiments, with the tools they use.
-      repsPkgsFor = pkgs:
-        let
-          topLevel = import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = self.rev or null; narHash = self.narHash or null; };
-        in
-        topLevel.mkRegistry ./experiments // { inherit (topLevel) reps reps-runner; };
+      registryFor = pkgs: mkRegistry { inherit self; inherit (pkgs.stdenv.hostPlatform) system; experiments = "experiments"; };
     in
     {
-      # Namespace policy (flat, as in `nixpkgs#dig`): experiments get bare names —
-      # they are the product and the headline oneliner (`nix run reps#inspect-hello`).
-      # REPS's tools carry the `reps-` prefix (`reps-runner`). Thus the bare
-      # namespace belongs to the registry and name collisions are a curation duty, as
-      # in nixpkgs.
+      # A flake with experiments of its own takes REPS as an input and calls mkRegistry
+      # on itself:
+      #
+      #   registry = reps.lib.mkRegistry { inherit self system; experiments = "experiments"; };
+      #   apps.${system} = registry.apps; packages.${system} = registry.packages;
+      lib = { inherit mkRegistry; };
+
+      # `nix run .#reps-runner -- credentials …` to manage local model credentials
+      # (endpoints + keys), which the runner injects into experiments, thus they do not
+      # land in params or on the command line.
       apps = forAllSystems (pkgs:
-        let
-          repsPkgs = repsPkgsFor pkgs;
-        in
-        builtins.mapAttrs
-          (name: exp: {
-            type = "app";
-            program = "${exp.app}/bin/reps-${name}";
-          })
-          repsPkgs.experiments
-        # `nix run .#reps-runner -- credentials …` to manage local model credentials
-        # (endpoints + keys), which the runner injects into experiments, thus they do not
-        # land in params or on the command line.
-        // rec {
-          reps-runner = {
-            type = "app";
-            program = "${repsPkgs.reps-runner}/bin/reps-runner";
-          };
-          default = reps-runner;
-        });
+        let inherit (registryFor pkgs) apps;
+        in apps // { default = apps.reps-runner; });
 
-
-      packages = forAllSystems (pkgs:
-        let
-          repsPkgs = repsPkgsFor pkgs;
-        in
-        {
-          inherit (repsPkgs) reps-runner;
-          manifests = repsPkgs.manifests;
-        }
-        // nixpkgs.lib.mapAttrs' (name: exp: nixpkgs.lib.nameValuePair "experiment-${name}" exp.app)
-          repsPkgs.experiments);
+      packages = forAllSystems (pkgs: (registryFor pkgs).packages);
 
       # lean by design: pure builds only (registry-wide manifest eval + the tools).
       # The impure entrypoint identity checks
@@ -73,18 +53,18 @@
       # scripts/ + CI instead.
       checks = forAllSystems (pkgs:
         let
-          repsPkgs = repsPkgsFor pkgs;
+          registry = registryFor pkgs;
           experimentChecks = nixpkgs.lib.mapAttrs
             (name: experiment: pkgs.linkFarm "${name}-tests"
               (nixpkgs.lib.mapAttrsToList (test: path: { name = test; inherit path; })
                 experiment.passthru.tests))
             (nixpkgs.lib.filterAttrs (_: experiment: (experiment.passthru.tests or { }) != { })
-              repsPkgs.experiments);
+              registry.experiments);
         in
         {
-          inherit (repsPkgs) manifests reps-runner;
+          inherit (registry.packages) manifests reps-runner;
           identity-lock = pkgs.runCommand "identity-lock" { } ''
-            echo ${nixpkgs.lib.escapeShellArg (builtins.toJSON repsPkgs.reps.tests.identity-lock)} > $out
+            echo ${nixpkgs.lib.escapeShellArg (builtins.toJSON (topLevelFor self pkgs).reps.tests.identity-lock)} > $out
           '';
         } // experimentChecks);
 

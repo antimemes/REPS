@@ -96,7 +96,7 @@ $(nix-build --no-out-link \
   -A exec.inspect-hello) --describe
 ```
 
-Git-generated archives carry a revision stamp used for the run's `rev`. An ordinary classic-Nix working-tree build has no expanded archive stamp and omits `rev`. This is separate from the experiment content hash used for conditions.
+Git-generated archives carry a revision stamp used for the run's `rev`. In a checkout, classic Nix reads the tree from git, as the flake does: a clean tree is built from its commit and runs record that commit as `rev`, changes to tracked files are built without a `rev`, and untracked files are not part of the build. Stage a new file with `git add` to build with it. The runner refuses a run that has no `rev` unless you pass `--allow-dirty-tree`. This is separate from the experiment content hash used for conditions.
 
 ## How do I build or develop locally?
 

@@ -63,7 +63,7 @@ let
     inherit (sources) pyproject-nix uv2nix pyproject-build-systems;
   };
 in builtins.mapAttrs (_: exp: exp.source) {
-  inherit ((reps.mkRegistry (root + "/experiments")).experiments) govsim concordia inspect-hello impossiblebench-swebench;
+  inherit ((reps.mkRegistryFromTree { tree = root; experiments = "experiments"; }).experiments) govsim concordia inspect-hello impossiblebench-swebench;
 }
 ''')
 

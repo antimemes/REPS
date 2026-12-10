@@ -2,13 +2,12 @@
 # Types are authored here as nix values and rendered to JSON descriptors at eval
 # time (REPS_MANIFEST); the runner and GUI consume JSON and do not evaluate nix.
 #
-# `rev`/`narHash` describe the source tree being evaluated (null = unknown): the
-# flake door passes them from its sourceInfo; the classic door knows only a
-# revision from the .git-revision stamp.
+# `rev`/`narHash` describe the tree of the repository whose experiments are called
+# (null = unknown). `repsRev` is the commit of this REPS (null = unknown).
 # `reps-runner` arrives by argument, thus overriding the runner reaches all
 # experiments.
 { pkgs, reps-runner, pyproject-nix, uv2nix, pyproject-build-systems
-, rev ? null, narHash ? null
+, rev ? null, narHash ? null, repsRev ? null
 }:
 
 let
@@ -93,6 +92,8 @@ let
     ../../lib/reps-experiment/reps_experiment
     ../../lib/reps-providers/reps_providers
   ];
+  # The Python packages in lib/.
+  repsLibraries = [ "reps-events" "reps-experiment" "reps-inspect" "reps-providers" "reps-testing" ];
 in
 {
   # exported for the other source-import sites (web dist, the runner workspace) —
@@ -162,11 +163,48 @@ in
               src = cleanImport "${old.pname}-src" old.src;
             }))
           (projectOverlay final prev);
+      # A repository other than REPS takes the REPS libraries from git. A lock does not
+      # record the build system of a git source; the REPS libraries all use hatchling.
+      lockedPackages = (builtins.fromTOML (builtins.readFile (workspaceRoot + "/uv.lock"))).package;
+      gitRepsLibraries = map (package: package.name) (builtins.filter
+        (package: builtins.elem package.name repsLibraries && package.source ? git)
+        lockedPackages);
+      # The runner and the libraries of one REPS go together. Thus the code of a library
+      # at the commit the lock pins must be the code of that library in this REPS. The
+      # commits can differ.
+      sameCode = name: src:
+        let
+          code = "lib/${name}/${builtins.replaceStrings [ "-" ] [ "_" ] name}";
+          locked = /. + builtins.unsafeDiscardStringContext src.outPath + "/${code}";
+        in
+        builtins.pathExists locked
+        && "${cleanImport "reps-library" locked}" == "${cleanImport "reps-library" (../.. + "/${code}")}";
+      differentCode = name: src: ''
+        mkPythonEnv: the uv.lock of ${projectName} pins ${name} at REPS commit ${src.rev}.
+        Its code there is not the code of ${name} in the REPS that this build uses (${
+          if repsRev != null then "commit ${repsRev}" else "commit not known"}).
+        If [tool.uv.sources] gives the REPS libraries no rev, use the newest REPS for
+        the two: update the REPS that the build uses, then
+          uv lock ${lib.concatMapStringsSep " " (library: "--upgrade-package ${library}") gitRepsLibraries}
+      '' + lib.optionalString (repsRev != null) ''
+        To keep this REPS: in [tool.uv.sources] give each REPS library
+          rev = "${repsRev}"
+        then run uv lock.
+      '';
+      gitRepsLibraryOverlay = final: prev:
+        lib.genAttrs gitRepsLibraries (name:
+          if !sameCode name prev.${name}.src then throw (differentCode name prev.${name}.src)
+          else
+            prev.${name}.overrideAttrs (old: {
+              nativeBuildInputs = (old.nativeBuildInputs or [ ])
+                ++ final.resolveBuildSystem { hatchling = [ ]; };
+            }));
       pythonSet =
         (pkgs.callPackage pyproject-nix.build.packages { inherit python; }).overrideScope
           (lib.composeManyExtensions [
             pyproject-build-systems.overlays.default
             filteredProjectOverlay
+            gitRepsLibraryOverlay
             overrides
           ]);
     in

@@ -19,6 +19,7 @@
 # Add or change experiments
 
 - [Add or change an experiment](authoring/experiments.md)
+- [Keep experiments in your own repository](authoring/own-repository.md)
 
 # Reference
 

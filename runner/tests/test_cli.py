@@ -22,7 +22,7 @@ def test_vocabulary_mismatch_refuses_before_any_run_files(tmp_path, monkeypatch,
     experiment.chmod(0o755)
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
-    monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(tmp_path / "runs")])
+    monkeypatch.setattr(sys, "argv", ["reps-runner", "--allow-dirty-tree", "--data-dir", str(tmp_path / "runs")])
     assert cli.main() == 2
     assert not marker.exists() and not (tmp_path / "runs").exists()
     error = capsys.readouterr().err
@@ -57,6 +57,63 @@ def test_launch_rejects_a_rev_that_is_not_a_commit_hash_before_writing_a_run(tmp
     assert "token" not in captured.err and rev not in captured.err
 
 
+@pytest.fixture
+def no_rev(tmp_path, monkeypatch):
+    """A launch of a build that has no commit; the child leaves a marker when it starts."""
+    import json
+    import sys
+    from reps_runner import cli
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"name": "fixture", "params": {}, "v": VOCABULARY_VERSION}))
+    marker = tmp_path / "child-started"
+    experiment = tmp_path / "experiment"
+    experiment.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    experiment.chmod(0o755)
+    home = tmp_path / "data"
+    monkeypatch.setenv("REPS_MANIFEST", str(manifest))
+    monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
+
+    def invoke(*args):
+        monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(home), *args])
+        return cli.main()
+
+    return home, marker, invoke
+
+
+@pytest.mark.parametrize("rev", [None, ""])
+def test_a_build_with_no_commit_is_refused_before_writing_a_run(no_rev, monkeypatch, capsys, rev):
+    home, marker, invoke = no_rev
+    if rev is None:
+        monkeypatch.delenv("REPS_REV", raising=False)
+    else:
+        monkeypatch.setenv("REPS_REV", rev)
+    assert invoke() == 2
+    assert not marker.exists() and not home.exists()
+    assert "--allow-dirty-tree" in capsys.readouterr().err
+
+
+def test_allow_dirty_tree_runs_with_no_rev_and_is_not_recorded(no_rev, monkeypatch):
+    import json
+
+    home, marker, invoke = no_rev
+    monkeypatch.delenv("REPS_REV", raising=False)
+    assert invoke("--allow-dirty-tree") == 0
+    assert marker.exists()
+    [path] = home.glob("runs/*/*/run.json")
+    assert "rev" not in json.loads(path.read_text())["provenance"]
+    for recorded in (path, path.parent / "events.jsonl"):
+        assert "allow-dirty" not in recorded.read_text()
+
+
+@pytest.mark.parametrize("option", ["--dry-run", "--describe"])
+def test_options_that_start_no_run_need_no_commit(no_rev, monkeypatch, option):
+    home, marker, invoke = no_rev
+    monkeypatch.delenv("REPS_REV", raising=False)
+    assert invoke(option) == 0
+    assert not marker.exists() and not home.exists()
+
+
 @pytest.mark.parametrize("rev", ["", "a" * 40, "b" * 64])
 def test_launch_forwards_optional_revision_and_tree_hash(tmp_path, monkeypatch, rev):
     import json
@@ -73,7 +130,8 @@ def test_launch_forwards_optional_revision_and_tree_hash(tmp_path, monkeypatch, 
     monkeypatch.setenv("REPS_REV", rev)
     monkeypatch.setenv("REPS_TREE_HASH", "sha256-launcher-tree")
     home = tmp_path / "data"
-    monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(home)])
+    monkeypatch.setattr(sys, "argv", ["reps-runner", "--data-dir", str(home),
+                                      *([] if rev else ["--allow-dirty-tree"])])
     assert cli.main() == 0
     [path] = home.glob("runs/*/*/run.json")
     metadata = json.loads(path.read_text())
@@ -113,7 +171,8 @@ def run_cli(tmp_path, monkeypatch):
     monkeypatch.delenv("REPS_REV", raising=False)
 
     def invoke(*args):
-        monkeypatch.setattr(sys, "argv", ["reps-runner", "--json", "--data-dir", str(home), *args])
+        monkeypatch.setattr(sys, "argv",
+            ["reps-runner", "--json", "--allow-dirty-tree", "--data-dir", str(home), *args])
         return cli.main()
 
     return home, invoke
@@ -225,7 +284,7 @@ def test_output_and_interaction_are_independent(
         return {}
 
     monkeypatch.setattr(cli.credentials, "resolve_run_credentials", resolve_credentials)
-    argv = ["reps-runner", "--data-dir", str(tmp_path / "runs")]
+    argv = ["reps-runner", "--allow-dirty-tree", "--data-dir", str(tmp_path / "runs")]
     if json_output:
         argv.append("--json")
     if non_interactive:
@@ -257,7 +316,7 @@ def test_run_uses_selected_data_directory(data_directory, tmp_path, monkeypatch,
     monkeypatch.setenv("REPS_MANIFEST", str(manifest))
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
     monkeypatch.delenv("REPS_REV", raising=False)
-    monkeypatch.setattr(sys, "argv", ["reps-runner", *flags])
+    monkeypatch.setattr(sys, "argv", ["reps-runner", "--allow-dirty-tree", *flags])
 
     assert cli.main() == 0
     [card] = home.glob("runs/*/*/run.json")

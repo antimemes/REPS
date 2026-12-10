@@ -313,7 +313,7 @@ def test_run_command_prints_the_preview_hint(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("REPS_EXPERIMENT_BIN", str(experiment))
     monkeypatch.setenv("REPS_CREDENTIALS_FILE", str(tmp_path / "credentials.toml"))
     data_dir = tmp_path / "my data"
-    monkeypatch.setattr(sys, "argv", ["reps-runner", "--set", "x=1", "--non-interactive", "--data-dir", str(data_dir)])
+    monkeypatch.setattr(sys, "argv", ["reps-runner", "--set", "x=1", "--non-interactive", "--allow-dirty-tree", "--data-dir", str(data_dir)])
     assert cli.main() == 0
     err = capsys.readouterr().err
     assert "▸ store" in err

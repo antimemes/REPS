@@ -15,8 +15,8 @@
 # (runner/).
 #
 # `rev` and `narHash` describe the tree of the repository whose experiments are called
-# (null = unknown).
-{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null }:
+# (null = unknown). `repsRev` is the commit of this REPS (null = unknown).
+{ pkgs, pyproject-nix, uv2nix, pyproject-build-systems, rev ? null, narHash ? null, repsRev ? null }:
 
 let
   inherit (pkgs) lib;
@@ -31,7 +31,7 @@ let
 
     # build support — the `reps` attrset experiment declarations take as an argument.
     reps = final.callPackage ../build-support {
-      inherit rev narHash;
+      inherit rev narHash repsRev;
     };
 
     # REPS's tools; the reps- prefix keeps them out of the registry's bare namespace.
@@ -76,40 +76,74 @@ let
       })
       [ "override" "overrideDerivation" ];
 
-  # The registry of a directory of experiment directories: each one's experiments
-  # in one flat set, refusing name collisions, and the catalog of their manifests.
-  mkRegistry = directory:
+  # The experiments of a directory of experiment directories, in one flat set,
+  # refusing name collisions.
+  experimentsUnder = directory:
+    lib.foldl'
+      (acc: name:
+        let
+          set = experimentsIn name (directory + "/${name}");
+          dup = builtins.attrNames (builtins.intersectAttrs acc set);
+        in
+        if dup != [ ] then throw "duplicate experiment name(s): ${toString dup}"
+        else acc // set)
+      { }
+      (lib.attrNames
+        (lib.filterAttrs
+          (name: _: builtins.pathExists (directory + "/${name}/package.nix"))
+          (builtins.readDir directory)));
+
+  # The registry of a repository: its experiments, and what a door hands out for them.
+  # The doors' mkRegistry resolves a repository to its `tree` and calls this. Exactly
+  # one of `experiments` and `package` gives a path relative to the tree: `experiments`
+  # is a directory of experiment directories; `package` is one experiment directory
+  # ("." when the repository is the experiment).
+  mkRegistryFromTree = { tree, experiments ? null, package ? null }:
+    assert lib.assertMsg ((experiments == null) != (package == null))
+      "mkRegistry: give exactly one of `experiments` and `package`";
+    registryOf (
+      if package != null then experimentsIn "package" (tree + "/${package}")
+      else experimentsUnder (tree + "/${experiments}")
+    );
+
+  # Namespace policy (flat, as in `nixpkgs#dig`): experiments get bare names in `apps`
+  # and `exec` — they are the product and the headline oneliner
+  # (`nix run reps#inspect-hello`). REPS's tools carry the `reps-` prefix
+  # (`reps-runner`). Thus the bare namespace belongs to the registry and name
+  # collisions are a curation duty, as in nixpkgs.
+  registryOf = experiments:
     let
-      dirNames =
-        if builtins.pathExists directory then
-          lib.attrNames
-            (lib.filterAttrs
-              (name: _: builtins.pathExists (directory + "/${name}/package.nix"))
-              (builtins.readDir directory))
-        else [ ];
-      experiments = lib.foldl'
-        (acc: name:
-          let
-            set = experimentsIn name (directory + "/${name}");
-            dup = builtins.attrNames (builtins.intersectAttrs acc set);
-          in
-          if dup != [ ] then throw "duplicate experiment name(s): ${toString dup}"
-          else acc // set)
-        { }
-        dirNames;
+      runnables = { inherit (scope) reps-runner; } // lib.mapAttrs (_: exp: exp.app) experiments;
     in
     {
       inherit experiments;
-      manifests = pkgs.linkFarm "reps-manifests"
-        (lib.concatLists (lib.mapAttrsToList
-          (name: exp: [{ name = "${name}.json"; path = exp.manifest; }]
-            ++ lib.optional (exp.readmeAssets != null) {
-              name = "assets/${name}"; path = exp.readmeAssets;
-            }) experiments));
+
+      # Flake apps: `nix run .#<name>`.
+      apps = lib.mapAttrs (_: drv: { type = "app"; program = lib.getExe drv; }) runnables;
+
+      packages = { inherit (scope) reps-runner; }
+        // lib.mapAttrs' (name: exp: lib.nameValuePair "experiment-${name}" exp.app) experiments
+        // {
+        # The catalog of the experiments' manifests.
+        manifests = pkgs.linkFarm "reps-manifests"
+          (lib.concatLists (lib.mapAttrsToList
+            (name: exp: [{ name = "${name}.json"; path = exp.manifest; }]
+              ++ lib.optional (exp.readmeAssets != null) {
+                name = "assets/${name}"; path = exp.readmeAssets;
+              }) experiments));
+      };
+
+      # The classic mirror of `apps`. The output IS the executable (a symlink resolved
+      # through lib.getExe, i.e. meta.mainProgram). Thus no binary-name knowledge is
+      # necessary for the flakeless one-liner:
+      #   $(nix-build --no-out-link -A exec.inspect-hello) --set …
+      exec = lib.mapAttrs
+        (name: drv: pkgs.runCommand "exec-${name}" { } "ln -s ${lib.getExe drv} $out")
+        runnables;
     };
 
 in
 {
   inherit (scope) reps reps-runner;
-  inherit experimentsIn mkRegistry;
+  inherit experimentsIn mkRegistryFromTree;
 }

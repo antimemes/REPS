@@ -2,6 +2,8 @@
 
 Experiments live under `experiments/` in this repository. Each directory has a `package.nix` that returns one or more named experiments. The package registry imports those directories automatically; you do not need to add an entry to the root flake.
 
+You do not have to add your experiment to this repository. To keep it in a repository of your own, see [keep experiments in your own repository](own-repository.md); the declaration is the same.
+
 To add an experiment, follow the small keyless example below and check the complete integration before introducing external dependencies. To extend one already in the repository, go to [change an existing experiment](#how-do-i-change-an-existing-experiment).
 
 ## How do I prepare the checkout?
@@ -233,11 +235,13 @@ nix run .#example-count -- --describe
 nix run .#example-count -- --set count=3 --dry-run
 ```
 
-Then execute the keyless example through its generated named app:
+Then execute the keyless example through its generated named app. The new files are staged but not committed, thus the build has no commit and the runner refuses the run without `--allow-dirty-tree`:
 
 ```sh,repo-local
-nix run .#example-count -- --set count=3
+nix run .#example-count -- --set count=3 --allow-dirty-tree
 ```
+
+Such a run records no `rev`. Commit before the runs you keep.
 
 Inspect `run.json` and `events.jsonl` in the printed run directory and verify that the input and result are both `3`. The [terminal reading example](../reference/local.md#how-do-i-read-the-files-without-a-browser) shows how.
 
