@@ -200,7 +200,7 @@ def test_registry_readme(tmp_path):
           pkgs = (import (root + "/default.nix") {}).pkgs;
           inherit (sources) pyproject-nix uv2nix pyproject-build-systems;
         };
-      in (reps.mkRegistry (builtins.toPath fixture)).manifests
+      in (reps.mkRegistry (builtins.toPath fixture)).packages.manifests
     ''')
     result = subprocess.run([
         "nix-build", "--no-out-link", str(expression), "--argstr", "repo", str(root),

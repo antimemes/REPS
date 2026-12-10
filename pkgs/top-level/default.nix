@@ -77,7 +77,13 @@ let
       [ "override" "overrideDerivation" ];
 
   # The registry of a directory of experiment directories: each one's experiments
-  # in one flat set, refusing name collisions, and the catalog of their manifests.
+  # in one flat set, refusing name collisions, and what a door hands out for them.
+  #
+  # Namespace policy (flat, as in `nixpkgs#dig`): experiments get bare names in `apps`
+  # and `exec` — they are the product and the headline oneliner
+  # (`nix run reps#inspect-hello`). REPS's tools carry the `reps-` prefix
+  # (`reps-runner`). Thus the bare namespace belongs to the registry and name
+  # collisions are a curation duty, as in nixpkgs.
   mkRegistry = directory:
     let
       dirNames =
@@ -97,15 +103,33 @@ let
           else acc // set)
         { }
         dirNames;
+      runnables = { inherit (scope) reps-runner; } // lib.mapAttrs (_: exp: exp.app) experiments;
     in
     {
       inherit experiments;
-      manifests = pkgs.linkFarm "reps-manifests"
-        (lib.concatLists (lib.mapAttrsToList
-          (name: exp: [{ name = "${name}.json"; path = exp.manifest; }]
-            ++ lib.optional (exp.readmeAssets != null) {
-              name = "assets/${name}"; path = exp.readmeAssets;
-            }) experiments));
+
+      # Flake apps: `nix run .#<name>`.
+      apps = lib.mapAttrs (_: drv: { type = "app"; program = lib.getExe drv; }) runnables;
+
+      packages = { inherit (scope) reps-runner; }
+        // lib.mapAttrs' (name: exp: lib.nameValuePair "experiment-${name}" exp.app) experiments
+        // {
+        # The catalog of the experiments' manifests.
+        manifests = pkgs.linkFarm "reps-manifests"
+          (lib.concatLists (lib.mapAttrsToList
+            (name: exp: [{ name = "${name}.json"; path = exp.manifest; }]
+              ++ lib.optional (exp.readmeAssets != null) {
+                name = "assets/${name}"; path = exp.readmeAssets;
+              }) experiments));
+      };
+
+      # The classic mirror of `apps`. The output IS the executable (a symlink resolved
+      # through lib.getExe, i.e. meta.mainProgram). Thus no binary-name knowledge is
+      # necessary for the flakeless one-liner:
+      #   $(nix-build --no-out-link -A exec.inspect-hello) --set …
+      exec = lib.mapAttrs
+        (name: drv: pkgs.runCommand "exec-${name}" { } "ln -s ${lib.getExe drv} $out")
+        runnables;
     };
 
 in

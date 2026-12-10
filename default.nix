@@ -36,31 +36,10 @@ in
 , pkgs ? import nixpkgs { inherit system; }
 }:
 let
-  inherit (pkgs) lib;
   topLevel = import (root + "/pkgs/top-level") {
     inherit pkgs uv2nix pyproject-nix pyproject-build-systems rev;
     narHash = if checkout == null then null else checkout.narHash;
   };
-  repsPkgs = topLevel.mkRegistry (root + "/experiments") // { inherit (topLevel) reps reps-runner; };
-
-  runnables =
-    { inherit (repsPkgs) reps-runner; }
-    // lib.mapAttrs' (name: exp: lib.nameValuePair "experiment-${name}" exp.app)
-      repsPkgs.experiments;
+  registry = topLevel.mkRegistry (root + "/experiments");
 in
-runnables
-// {
-  inherit pkgs;
-  manifests = repsPkgs.manifests;
-
-
-  # `exec.<name>`: the classic mirror of the flake's APP namespace — bare names for
-  # experiments, reps- prefix for tools, as in `nix run .#<name>`. The output
-  # IS the executable (a symlink resolved through lib.getExe, i.e. meta.mainProgram).
-  # Thus no binary-name knowledge is necessary for the flakeless one-liner:
-  #   $(nix-build --no-out-link -A exec.inspect-hello) --set …
-  exec = lib.mapAttrs
-    (name: drv: pkgs.runCommand "exec-${name}" { } "ln -s ${lib.getExe drv} $out")
-    ({ inherit (repsPkgs) reps-runner; }
-      // lib.mapAttrs (_: exp: exp.app) repsPkgs.experiments);
-}
+registry.packages // { inherit pkgs; inherit (registry) exec; }
