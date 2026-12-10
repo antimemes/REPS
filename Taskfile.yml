@@ -149,6 +149,7 @@ tasks:
       - task: typecheck
       - python scripts/check-python-sources.py
       - python scripts/check-experiment-identity.py
+      - python scripts/check-external-repo.py
       - task: test:python
       # docs deliberately excluded — they ride their own fast lane (docs.yml)
       # registry eval through the classic door (test:python forced the flake door)

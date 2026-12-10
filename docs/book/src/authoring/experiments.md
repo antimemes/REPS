@@ -2,6 +2,8 @@
 
 Experiments live under `experiments/` in this repository. Each directory has a `package.nix` that returns one or more named experiments. The package registry imports those directories automatically; you do not need to add an entry to the root flake.
 
+You do not have to add your experiment to this repository. To keep it in a repository of your own, see [keep experiments in your own repository](own-repository.md); the declaration is the same.
+
 To add an experiment, follow the small keyless example below and check the complete integration before introducing external dependencies. To extend one already in the repository, go to [change an existing experiment](#how-do-i-change-an-existing-experiment).
 
 ## How do I prepare the checkout?
