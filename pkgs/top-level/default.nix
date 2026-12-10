@@ -76,33 +76,43 @@ let
       })
       [ "override" "overrideDerivation" ];
 
-  # The registry of a directory of experiment directories: each one's experiments
-  # in one flat set, refusing name collisions, and what a door hands out for them.
-  #
+  # The experiments of a directory of experiment directories, in one flat set,
+  # refusing name collisions.
+  experimentsUnder = directory:
+    lib.foldl'
+      (acc: name:
+        let
+          set = experimentsIn name (directory + "/${name}");
+          dup = builtins.attrNames (builtins.intersectAttrs acc set);
+        in
+        if dup != [ ] then throw "duplicate experiment name(s): ${toString dup}"
+        else acc // set)
+      { }
+      (lib.attrNames
+        (lib.filterAttrs
+          (name: _: builtins.pathExists (directory + "/${name}/package.nix"))
+          (builtins.readDir directory)));
+
+  # The registry of a repository: its experiments, and what a door hands out for them.
+  # The doors' mkRegistry resolves a repository to its `tree` and calls this. Exactly
+  # one of `experiments` and `package` gives a path relative to the tree: `experiments`
+  # is a directory of experiment directories; `package` is one experiment directory
+  # ("." when the repository is the experiment).
+  mkRegistryFromTree = { tree, experiments ? null, package ? null }:
+    assert lib.assertMsg ((experiments == null) != (package == null))
+      "mkRegistry: give exactly one of `experiments` and `package`";
+    registryOf (
+      if package != null then experimentsIn "package" (tree + "/${package}")
+      else experimentsUnder (tree + "/${experiments}")
+    );
+
   # Namespace policy (flat, as in `nixpkgs#dig`): experiments get bare names in `apps`
   # and `exec` — they are the product and the headline oneliner
   # (`nix run reps#inspect-hello`). REPS's tools carry the `reps-` prefix
   # (`reps-runner`). Thus the bare namespace belongs to the registry and name
   # collisions are a curation duty, as in nixpkgs.
-  mkRegistry = directory:
+  registryOf = experiments:
     let
-      dirNames =
-        if builtins.pathExists directory then
-          lib.attrNames
-            (lib.filterAttrs
-              (name: _: builtins.pathExists (directory + "/${name}/package.nix"))
-              (builtins.readDir directory))
-        else [ ];
-      experiments = lib.foldl'
-        (acc: name:
-          let
-            set = experimentsIn name (directory + "/${name}");
-            dup = builtins.attrNames (builtins.intersectAttrs acc set);
-          in
-          if dup != [ ] then throw "duplicate experiment name(s): ${toString dup}"
-          else acc // set)
-        { }
-        dirNames;
       runnables = { inherit (scope) reps-runner; } // lib.mapAttrs (_: exp: exp.app) experiments;
     in
     {
@@ -135,5 +145,5 @@ let
 in
 {
   inherit (scope) reps reps-runner;
-  inherit experimentsIn mkRegistry;
+  inherit experimentsIn mkRegistryFromTree;
 }

@@ -22,11 +22,11 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
         f (import nixpkgs { inherit system; }));
       topLevelFor = repo: pkgs: import ./pkgs/top-level { inherit pkgs pyproject-nix uv2nix pyproject-build-systems; rev = repo.rev or null; narHash = repo.narHash or null; };
-      # `self` is the calling flake; `experiments` is the path, relative to its root, of
-      # its directory of experiment directories.
-      mkRegistry = { self, system, experiments }:
-        (topLevelFor self (import nixpkgs { inherit system; })).mkRegistry
-          (/. + builtins.unsafeDiscardStringContext self.outPath + "/${experiments}");
+      # `self` is the calling flake; for the other arguments see mkRegistryFromTree in
+      # pkgs/top-level.
+      mkRegistry = { self, system, ... }@args:
+        (topLevelFor self (import nixpkgs { inherit system; })).mkRegistryFromTree
+          (removeAttrs args [ "self" "system" ] // { tree = /. + builtins.unsafeDiscardStringContext self.outPath; });
       # REPS's own registry: the experiments in ./experiments, with the tools they use.
       registryFor = pkgs: mkRegistry { inherit self; inherit (pkgs.stdenv.hostPlatform) system; experiments = "experiments"; };
     in

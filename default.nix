@@ -56,11 +56,11 @@ let
     inherit pkgs uv2nix pyproject-nix pyproject-build-systems;
     inherit (repo) rev narHash;
   };
-  # `root` is the repository's root directory; `experiments` is the path, relative to
-  # it, of its directory of experiment directories.
-  mkRegistry = { root, experiments }:
+  # `root` is the repository's root directory; for the other arguments see
+  # mkRegistryFromTree in pkgs/top-level.
+  mkRegistry = { root, ... }@args:
     let repo = resolve root;
-    in (topLevelFor repo).mkRegistry (repo.root + "/${experiments}");
+    in (topLevelFor repo).mkRegistryFromTree (removeAttrs args [ "root" ] // { tree = repo.root; });
   registry = mkRegistry { root = ./.; experiments = "experiments"; };
 in
 registry.packages // { inherit pkgs mkRegistry; inherit (registry) exec; }
